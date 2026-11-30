@@ -1,0 +1,5 @@
+.DS_Store
+
+# 签名私钥绝不入库（默认路径为 catalog 同目录，实际私钥存放在主仓库 .store-prep/）
+catalog.signing-key
+*.signing-key
