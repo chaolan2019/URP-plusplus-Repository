@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.0.11
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.12
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
  * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
@@ -335,8 +335,28 @@ html[data-urppp-skin="liquid-glass"] #sidebar[data-lg-drawn="whole"]{
 html[data-urppp-skin="liquid-glass"] [data-lg-drawn="whole"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
   box-shadow:var(--shadow)!important;
 }
+/* 纯 CSS 双源定向边缘高光（零 canvas、零 mask-composite 离屏 Pass，随 --lg-rim-shine 实时联动） */
 html[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
-  box-shadow:var(--shadow)!important;
+  box-shadow:
+    var(--shadow),
+    inset 1px 1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.92)),
+    inset -1px -1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.56)),
+    inset 0 0 0 0.5px rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.26))!important;
+}
+html.urppp-theme-dark[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
+  box-shadow:
+    var(--shadow),
+    inset 1px 1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.62)),
+    inset -1px -1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.36)),
+    inset 0 0 0 0.5px rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.18))!important;
+}
+/* 内层滚动容器合成隔离：设置面板与弹窗内部滚动不反向触发外层重排 */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline{
+  contain:layout style paint;
+  will-change:scroll-position;
 }
 html[data-urppp-skin="liquid-glass"] .urppp-lg-drawn{
   position:absolute!important;
@@ -352,25 +372,6 @@ html[data-urppp-skin="liquid-glass"] .urppp-lg-drawn{
   padding:0!important;
 }
 html[data-urppp-skin="liquid-glass"] .urppp-lg-drawn>canvas{
-  display:block!important;
-  width:100%!important;
-  height:100%!important;
-  border-radius:inherit!important;
-}
-html[data-urppp-skin="liquid-glass"] .urppp-lg-rim{
-  position:absolute!important;
-  inset:0!important;
-  z-index:99!important;
-  border-radius:inherit!important;
-  pointer-events:none!important;
-  opacity:1!important;
-  animation:none!important;
-  transform:none!important;
-  display:block!important;
-  margin:0!important;
-  padding:0!important;
-}
-html[data-urppp-skin="liquid-glass"] .urppp-lg-rim>canvas{
   display:block!important;
   width:100%!important;
   height:100%!important;
@@ -649,15 +650,25 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-scheme.ac:
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-scheme.ac::after{
   box-shadow:inset 0 0 0 3.5px rgba(28,30,36,.92)!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-color-studio{
-  background:var(--lg-within)!important;
-  border:1px solid var(--lg-edge)!important;
-  border-radius:14px!important;
-}
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-color-chip{
   background:var(--input-bg)!important;
   border:1px solid var(--lg-edge)!important;
   border-radius:10px!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-color-popover{
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
+  border-radius:14px!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-color-tune-btn{
+  background:var(--lg-within)!important;
+  border-color:var(--lg-edge)!important;
+  color:var(--text-secondary)!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-color-tune-btn.ac{
+  background:var(--primary)!important;
+  border-color:transparent!important;
+  color:#FFFFFF!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel #urppp-set-hex{
   background:transparent!important;
@@ -666,10 +677,10 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel #urppp-set-hex{
   border-radius:0!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-swatch.ac{
-  box-shadow:inset 0 0 0 1px rgba(0,0,0,.14),0 0 0 2px rgba(255,255,255,.88),0 0 0 4px var(--primary)!important;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.14),0 0 0 2px rgba(255,255,255,.88),0 0 0 3.5px var(--primary)!important;
 }
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-swatch.ac{
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 0 0 2px rgba(28,30,36,.88),0 0 0 4px var(--primary)!important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 0 0 2px rgba(28,30,36,.88),0 0 0 3.5px var(--primary)!important;
 }
 /* 液态玻璃统一滑动条（覆盖设置面板与光学引擎内全部 range 控件，iOS 26 玻璃胶囊滑块） */
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"]{
@@ -730,12 +741,6 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"].u
 }
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"].urppp-hue-range{
   background:linear-gradient(90deg,#ff3b30 0%,#ff9500 17%,#ffcc00 33%,#34c759 50%,#00c7be 60%,#007aff 72%,#af52de 86%,#ff2d55 100%)!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"].urppp-sat-range{
-  background:linear-gradient(90deg,hsl(var(--urppp-hue,0),15%,var(--urppp-lit,46%)),hsl(var(--urppp-hue,0),100%,var(--urppp-lit,46%)))!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"].urppp-lit-range{
-  background:linear-gradient(90deg,hsl(var(--urppp-hue,0),var(--urppp-sat,56%),22%),hsl(var(--urppp-hue,0),var(--urppp-sat,56%),50%),hsl(var(--urppp-hue,0),var(--urppp-sat,56%),72%))!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"].urppp-color-range::-webkit-slider-thumb{
   width:24px!important;

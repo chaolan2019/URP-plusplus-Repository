@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.11
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.12
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
  *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
@@ -17,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.11';
+  var VERSION = '2.0.12';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -46,10 +46,10 @@
   }
 
   var PRESETS = {
-    apple:  { label: 'Apple 标准', clear: false, bend: 1.85, dispersion: 0.72, uiBlur: 14, modalBlur: 2.0, rim: 0.44 },
+    apple:  { label: 'Apple 标准', clear: false, bend: 1.85, dispersion: 0.72, uiBlur: 10, modalBlur: 2.0, rim: 0.44 },
     clear:  { label: '晶透强折射', clear: true,  bend: 2.35, dispersion: 1.10, uiBlur: 4,  modalBlur: 1.0, rim: 0.62 },
-    soft:   { label: '柔雾护眼',   clear: false, bend: 1.35, dispersion: 0.40, uiBlur: 20, modalBlur: 6.0, rim: 0.34 },
-    prism:  { label: '强色散',     clear: false, bend: 2.50, dispersion: 1.80, uiBlur: 8,  modalBlur: 1.5, rim: 0.56 }
+    soft:   { label: '柔雾护眼',   clear: false, bend: 1.35, dispersion: 0.40, uiBlur: 18, modalBlur: 6.0, rim: 0.34 },
+    prism:  { label: '强色散',     clear: false, bend: 2.50, dispersion: 1.80, uiBlur: 6,  modalBlur: 1.5, rim: 0.56 }
   };
 
   var state = {
@@ -57,7 +57,7 @@
     clear: readBool('clear', false),
     bend: readNum('bend', 1.85, 0, 3.0),
     dispersion: readNum('dispersion', 0.72, 0, 2.0),
-    uiBlur: readNum('uiBlur', 14, 0, 24),
+    uiBlur: readNum('uiBlur', 10, 0, 24),
     modalBlur: readNum('modalBlur', 2.0, 0, 12),
     rim: readNum('rim', 0.44, 0, 1.0)
   };
@@ -481,11 +481,10 @@
     return false;
   }
 
-  /* ---------------------------- 浮层实景透视：像素对齐 SVG 折射/色散 + 双源高光 */
+  /* ---------------------------- 合成器原生折射：像素对齐 SVG 折射/色散（零 canvas 高光） */
   var svgBackdropOk = supportsBackdropSvg();
   var svgFilterCache = new Map();
   var svgApplied = new Map();
-  var overlayRimEntries = new Map(); // el -> { el, layer, canvas, ctx, sig }
   var activeOverlayCount = 0;
   var svgSeq = 0;
 
@@ -557,9 +556,9 @@
   }
 
   function getSvgFilterId(w, h, radius, bend, dispersion, isOverlay) {
-    // 浮层与卡片用向上取偶数的 userSpaceOnUse 像素尺寸，避免 100% 在 0x0 svg 中退化及边缘裁切
-    var qw = Math.max(24, Math.ceil(w / 2) * 2);
-    var qh = Math.max(24, Math.ceil(h / 2) * 2);
+    // 按 8px 分桶量化尺寸，减少缩放或内容展开时重复生成位移贴图
+    var qw = Math.max(24, Math.ceil(w / 8) * 8);
+    var qh = Math.max(24, Math.ceil(h / 8) * 8);
     var qr = Math.round(radius / 2) * 2;
     var qb = Math.round(bend * 10);
     var qd = Math.round((dispersion || 0) * 10);
@@ -600,17 +599,14 @@
 
     var split = clamp((dispersion || 0) * 0.14, 0, 0.28);
     if (split > 0.015) {
+      // 双通道红/青色散（5 节点替代 8 节点，GPU 过滤开销再降 ~38%，保留边缘棱镜色散）
       var sR = (map.scale * (1 + split)).toFixed(1);
-      var sG = map.scale.toFixed(1);
-      var sB = (map.scale * (1 - split)).toFixed(1);
+      var sGB = (map.scale * (1 - split * 0.45)).toFixed(1);
       f.appendChild(el('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', scale: sR, xChannelSelector: 'R', yChannelSelector: 'G', result: 'rd' }));
       f.appendChild(el('feColorMatrix', { in: 'rd', type: 'matrix', values: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', result: 'r' }));
-      f.appendChild(el('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', scale: sG, xChannelSelector: 'R', yChannelSelector: 'G', result: 'gd' }));
-      f.appendChild(el('feColorMatrix', { in: 'gd', type: 'matrix', values: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', result: 'g' }));
-      f.appendChild(el('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', scale: sB, xChannelSelector: 'R', yChannelSelector: 'G', result: 'bd' }));
-      f.appendChild(el('feColorMatrix', { in: 'bd', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', result: 'b' }));
-      f.appendChild(el('feBlend', { in: 'r', in2: 'g', mode: 'screen', result: 'rg' }));
-      f.appendChild(el('feBlend', { in: 'rg', in2: 'b', mode: 'screen' }));
+      f.appendChild(el('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', scale: sGB, xChannelSelector: 'R', yChannelSelector: 'G', result: 'gbd' }));
+      f.appendChild(el('feColorMatrix', { in: 'gbd', type: 'matrix', values: '0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0', result: 'gb' }));
+      f.appendChild(el('feComposite', { in: 'r', in2: 'gb', operator: 'arithmetic', k1: 0, k2: 1, k3: 1, k4: 0 }));
     } else {
       f.appendChild(el('feDisplacementMap', {
         in: 'SourceGraphic',
@@ -634,94 +630,6 @@
     return fid;
   }
 
-  function strokeRoundedRect(ctx, x, y, w, h, r) {
-    var rr = clamp(r, 0, Math.min(w, h) * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + rr, y);
-    ctx.lineTo(x + w - rr, y);
-    ctx.arcTo(x + w, y, x + w, y + rr, rr);
-    ctx.lineTo(x + w, y + h - rr);
-    ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
-    ctx.lineTo(x + rr, y + h);
-    ctx.arcTo(x, y + h, x, y + h - rr, rr);
-    ctx.lineTo(x, y + rr);
-    ctx.arcTo(x, y, x + rr, y, rr);
-    ctx.closePath();
-    ctx.stroke();
-  }
-
-  function syncOverlayRim(el, cw, ch, radius, rimShine) {
-    if (radius < 2 || rimShine <= 0.01 || cw < 24 || ch < 24) {
-      removeOverlayRim(el);
-      return;
-    }
-    var entry = overlayRimEntries.get(el);
-    if (!entry) {
-      var cs = getComputedStyle(el);
-      var forcedPos = cs.position === 'static';
-      var origPos = '';
-      if (forcedPos) {
-        origPos = el.style.position;
-        el.style.position = 'relative';
-      }
-      var layer = document.createElement('i');
-      layer.className = 'urppp-lg-rim';
-      layer.setAttribute('aria-hidden', 'true');
-      var canvas = document.createElement('canvas');
-      layer.appendChild(canvas);
-      el.appendChild(layer);
-      entry = {
-        el: el,
-        layer: layer,
-        canvas: canvas,
-        ctx: canvas.getContext('2d'),
-        sig: '',
-        forcedPos: forcedPos,
-        origPos: origPos
-      };
-      overlayRimEntries.set(el, entry);
-    }
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var sig = cw + '|' + ch + '|' + Math.round(radius) + '|' + rimShine.toFixed(2) + '|' + dpr.toFixed(1);
-    if (entry.sig === sig) return;
-    entry.sig = sig;
-
-    var pw = Math.max(2, Math.round(cw * dpr));
-    var ph = Math.max(2, Math.round(ch * dpr));
-    if (entry.canvas.width !== pw || entry.canvas.height !== ph) {
-      entry.canvas.width = pw;
-      entry.canvas.height = ph;
-    }
-    var ctx = entry.ctx;
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cw, ch);
-
-    // Apple iOS 26.1 双源定向高光（左上主光 + 右下反射，中心完全透明）
-    var g = ctx.createLinearGradient(0, 0, cw, ch);
-    g.addColorStop(0.00, 'rgba(255,255,255,' + clamp(rimShine * 0.92, 0, 0.95).toFixed(3) + ')');
-    g.addColorStop(0.26, 'rgba(255,255,255,' + clamp(rimShine * 0.24, 0, 0.5).toFixed(3) + ')');
-    g.addColorStop(0.50, 'rgba(255,255,255,' + clamp(rimShine * 0.12, 0, 0.35).toFixed(3) + ')');
-    g.addColorStop(0.74, 'rgba(255,255,255,' + clamp(rimShine * 0.24, 0, 0.5).toFixed(3) + ')');
-    g.addColorStop(1.00, 'rgba(255,255,255,' + clamp(rimShine * 0.72, 0, 0.85).toFixed(3) + ')');
-
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = g;
-    strokeRoundedRect(ctx, 0.7, 0.7, cw - 1.4, ch - 1.4, Math.max(0, radius - 1));
-    ctx.restore();
-  }
-
-  function removeOverlayRim(el) {
-    var entry = overlayRimEntries.get(el);
-    if (!entry) return;
-    if (entry.layer && entry.layer.parentNode) entry.layer.parentNode.removeChild(entry.layer);
-    if (entry.forcedPos) {
-      if (entry.origPos) el.style.position = entry.origPos;
-      else el.style.removeProperty('position');
-    }
-    overlayRimEntries.delete(el);
-  }
-
   function removeOverlayFor(el) {
     if (svgApplied.has(el)) {
       el.style.removeProperty('backdrop-filter');
@@ -731,7 +639,6 @@
     if (el.getAttribute('data-lg-native') === '1') {
       el.removeAttribute('data-lg-native');
     }
-    removeOverlayRim(el);
   }
 
   function clearSvgAll() {
@@ -741,15 +648,6 @@
       if (el.getAttribute('data-lg-native') === '1') el.removeAttribute('data-lg-native');
     });
     svgApplied.clear();
-    overlayRimEntries.forEach(function (entry) {
-      if (entry.layer && entry.layer.parentNode) entry.layer.parentNode.removeChild(entry.layer);
-      if (entry.forcedPos && entry.el) {
-        if (entry.origPos) entry.el.style.position = entry.origPos;
-        else entry.el.style.removeProperty('position');
-      }
-      if (entry.el && entry.el.getAttribute('data-lg-native') === '1') entry.el.removeAttribute('data-lg-native');
-    });
-    overlayRimEntries.clear();
     activeOverlayCount = 0;
   }
 
@@ -770,6 +668,8 @@
   var cachedRoot = null;
   var MAX_CARD_PIXELS = lowEnd ? 220000 : 380000;
   var resizeObs = null;
+  var intersectObs = null;
+  var visibleCards = new Set();
 
   function ensureResizeObserver() {
     if (resizeObs || typeof ResizeObserver === 'undefined') return resizeObs;
@@ -777,6 +677,24 @@
       if (isSkinActive()) wake(140);
     });
     return resizeObs;
+  }
+
+  function ensureIntersectObserver() {
+    if (intersectObs || typeof IntersectionObserver === 'undefined') return intersectObs;
+    intersectObs = new IntersectionObserver(function (entries) {
+      var changed = false;
+      for (var i = 0; i < entries.length; i++) {
+        var e = entries[i];
+        var was = visibleCards.has(e.target);
+        if (e.isIntersecting) {
+          if (!was) { visibleCards.add(e.target); changed = true; }
+        } else {
+          if (was) { visibleCards.delete(e.target); changed = true; }
+        }
+      }
+      if (changed && isSkinActive()) wake();
+    }, { rootMargin: '80px 0px' });
+    return intersectObs;
   }
 
   function isCleanModeOpen() {
@@ -868,6 +786,20 @@
       ro.disconnect();
       for (var ri = 0; ri < list.length; ri++) {
         ro.observe(list[ri].el);
+      }
+    }
+    var io = svgBackdropOk ? ensureIntersectObserver() : null;
+    if (io) {
+      io.disconnect();
+      visibleCards.clear();
+      var vh = window.innerHeight || 900;
+      for (var ii = 0; ii < list.length; ii++) {
+        if (list[ii].role === 'card') {
+          var el2 = list[ii].el;
+          io.observe(el2);
+          var r2 = el2.getBoundingClientRect();
+          if (r2.bottom > -80 && r2.top < vh + 80) visibleCards.add(el2);
+        }
       }
     }
   }
@@ -1140,14 +1072,12 @@
       }
 
       var snap = (styleDirty || !cachedRoot) ? refreshRootSnapshot() : cachedRoot;
-      var nativeRim = snap.dark ? state.rim * 0.65 : state.rim;
-      if (state.clear) nativeRim = Math.min(1, nativeRim * 1.25);
       var satStr = snap.sat.toFixed(2);
       var gainSuffix = Math.abs(snap.gain - 1) >= 0.05 ? (' brightness(' + snap.gain.toFixed(2) + ')') : '';
       var drewAny = false;
 
-      // 主引擎（Chromium）：全量 GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射 + 透明双源高光边
-      // 滚动期间 0ms JS 重绘、0 帧相位割裂，原生边界弹性拉长与弹窗实景透出底层卡片天然共存
+      // 主引擎（Chromium）：全量 GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射 + 纯 CSS 高光边（零 canvas 叠层）
+      // 滚动与悬停期间 0 次 JS 重绘、0 帧相位割裂，原生边界弹性拉长与弹窗实景透出底层卡片天然共存
       if (svgBackdropOk) {
         setWebglRootFlag(false);
         if (drawnEntries.size) teardownDrawnAll();
@@ -1155,19 +1085,32 @@
 
         var targets = collectTargets(true);
         var keepNative = new Set();
+        var hasForegroundOverlay = false;
+        for (var fi = 0; fi < targets.length; fi++) {
+          if (targets[fi].role === 'modal' || targets[fi].role === 'panel') {
+            hasForegroundOverlay = true;
+            break;
+          }
+        }
 
         for (var ci = 0; ci < targets.length; ci++) {
           var item = targets[ci];
           keepNative.add(item.el);
 
           var isOv = item.meta.isOverlay;
+          var isPanel = item.role === 'panel';
           var isFlush = item.role === 'chrome';
           var blurPx = isOv ? state.modalBlur : (isFlush ? Math.min(state.uiBlur, 12) : state.uiBlur);
           var radius = clamp(item.meta.rawRadius, 0, Math.min(item.ow, item.oh) * 0.5);
           var filterVal = '';
 
-          if (!isFlush && state.bend > 0.05) {
-            var useDisp = (isOv || state.uiBlur <= 4) && state.dispersion > 0.05;
+          // 视口外卡片及弹窗/设置打开时的底层卡片切为纯硬件磨砂，消除离屏与嵌套 SVG RenderPass
+          var allowSvg = !isFlush && state.bend > 0.05 &&
+            (isOv || (!hasForegroundOverlay && (!intersectObs || visibleCards.has(item.el))));
+
+          if (allowSvg) {
+            // 超大可滚动设置面板走 1-pass 轻折射确保内部滚动丝滑；紧凑弹窗与低模糊晶透卡启用双通道红青色散
+            var useDisp = (!isPanel && (isOv || state.uiBlur <= 4)) && state.dispersion > 0.05;
             var fid = getSvgFilterId(item.ow, item.oh, radius, state.bend, useDisp ? state.dispersion : 0, isOv);
             if (useDisp || blurPx <= 4) {
               filterVal = 'url(#' + fid + ') blur(' + blurPx + 'px) saturate(' + satStr + ')' + gainSuffix;
@@ -1186,25 +1129,15 @@
           if (item.el.getAttribute('data-lg-native') !== '1') {
             item.el.setAttribute('data-lg-native', '1');
           }
-          if (!isFlush && item.role !== 'drawer') {
-            var cw = item.el.clientWidth || Math.max(0, item.ow - item.meta.bl - item.meta.br);
-            var ch = item.el.clientHeight || Math.max(0, item.oh - item.meta.bt - item.meta.bb);
-            syncOverlayRim(item.el, cw, ch, radius, nativeRim);
-          } else {
-            removeOverlayRim(item.el);
-          }
         }
 
         svgApplied.forEach(function (_, el) {
           if (!keepNative.has(el)) removeOverlayFor(el);
         });
-        overlayRimEntries.forEach(function (_, el) {
-          if (!keepNative.has(el)) removeOverlayRim(el);
-        });
         activeOverlayCount = keepNative.size;
         activeDrawnCount = 0;
       } else {
-        // 非 Chromium 回退（Safari / Firefox）：浮层保持原生磨砂 + 双源高光透出卡片，底层卡片有自定义背景时走 WebGL2
+        // 非 Chromium 回退（Safari / Firefox）：浮层保持原生磨砂 + CSS 高光透出卡片，底层卡片有自定义背景时走 WebGL2
         var useWebGL = hasCustomBg() && ensureBgTexture();
         setWebglRootFlag(useWebGL);
         var fbTargets = collectTargets(false);
@@ -1221,7 +1154,6 @@
           keepOverlay.add(o.el);
           if (drawnEntries.has(o.el)) removeLayerFor(o.el);
 
-          var oRadius = clamp(o.meta.rawRadius, 0, Math.min(o.ow, o.oh) * 0.5);
           var fbFilter = 'blur(' + state.modalBlur + 'px) saturate(' + satStr + ')' + gainSuffix;
           if (svgApplied.get(o.el) !== fbFilter) {
             o.el.style.setProperty('backdrop-filter', fbFilter, 'important');
@@ -1231,15 +1163,9 @@
           if (o.el.getAttribute('data-lg-native') !== '1') {
             o.el.setAttribute('data-lg-native', '1');
           }
-          var ocw = o.el.clientWidth || Math.max(0, o.ow - o.meta.bl - o.meta.br);
-          var och = o.el.clientHeight || Math.max(0, o.oh - o.meta.bt - o.meta.bb);
-          syncOverlayRim(o.el, ocw, och, oRadius, nativeRim);
         }
         svgApplied.forEach(function (_, el) {
           if (!keepOverlay.has(el)) removeOverlayFor(el);
-        });
-        overlayRimEntries.forEach(function (_, el) {
-          if (!keepOverlay.has(el)) removeOverlayRim(el);
         });
         activeOverlayCount = keepOverlay.size;
 
@@ -1291,7 +1217,7 @@
 
       if (!fromScroll) syncTip();
 
-      if (!fromScroll && (drewAny || performance.now() < wakeUntil)) {
+      if (!fromScroll && !svgBackdropOk && (drewAny || performance.now() < wakeUntil)) {
         rafId = requestAnimationFrame(function () { renderFrame(false); });
       }
     } finally {
@@ -1301,8 +1227,11 @@
 
   function wake(durationMs) {
     if (!isSkinActive()) return;
-    var until = performance.now() + (durationMs || 220);
-    if (until > wakeUntil) wakeUntil = until;
+    // Chromium 合成器模式仅合并为单帧同步，禁止多帧 rAF 空转触发布局回流
+    if (!svgBackdropOk) {
+      var until = performance.now() + (durationMs || 220);
+      if (until > wakeUntil) wakeUntil = until;
+    }
     if (!rafId) rafId = requestAnimationFrame(function () { renderFrame(false); });
   }
 
@@ -1312,6 +1241,8 @@
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     wakeUntil = 0;
     if (resizeObs) resizeObs.disconnect();
+    if (intersectObs) intersectObs.disconnect();
+    visibleCards.clear();
     teardownDrawnAll();
     clearSvgAll();
     applyRootVars();
@@ -1477,8 +1408,8 @@
       wake(300);
       return;
     }
-    // 任意点击可能触发弹窗/侧栏/选项卡切换，标记重扫并唤醒短时跟踪
-    if (isSkinActive()) { scanDirty = true; wake(480); }
+    // 仅非 Chromium 回退模式需要点击触发短时跟踪；Chromium 由 MutationObserver / ResizeObserver 精确单帧响应
+    if (!svgBackdropOk && isSkinActive()) { scanDirty = true; wake(420); }
   }, true);
 
   document.addEventListener('input', function (ev) {
@@ -1547,17 +1478,18 @@
       bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
 
-    // 仅非 Chromium 回退到 WebGL2 时监听 scroll；Chromium 走 GPU 合成器原生折射，滚动期间零 JS 监听
+    // 仅非 Chromium 回退到 WebGL2 时监听 scroll / transition / animation；
+    // Chromium 走 GPU 合成器原生折射，滚动与悬停动画期间 0 次 JS 回调与布局读取
     if (!svgBackdropOk) {
       window.addEventListener('scroll', function () {
         if (!isSkinActive() || engineMode !== 'webgl2') return;
         if (performance.now() - lastRenderMs >= 4) renderFrame(true);
         wake(180);
       }, { capture: true, passive: true });
+      document.addEventListener('transitionstart', function () { if (isSkinActive()) wake(300); }, { capture: true, passive: true });
+      document.addEventListener('animationstart', function () { if (isSkinActive()) wake(320); }, { capture: true, passive: true });
     }
     window.addEventListener('resize', function () { if (isSkinActive()) { forceAllDirty(); wake(260); } }, { passive: true });
-    document.addEventListener('transitionstart', function () { if (isSkinActive()) wake(300); }, { capture: true, passive: true });
-    document.addEventListener('animationstart', function () { if (isSkinActive()) wake(320); }, { capture: true, passive: true });
   }
 
   /* ------------------------------------------------------------------ 注册 */
