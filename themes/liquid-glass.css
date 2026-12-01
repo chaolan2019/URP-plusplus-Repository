@@ -44,14 +44,14 @@ html[data-urppp-skin="liquid-glass"]{
   --lg-tint-soft:rgba(255,255,255,.28);
   --lg-tint-strong:rgba(255,255,255,.62);
   /* 弹窗同样是玻璃，只是模糊更浅 */
-  --lg-tint-modal:rgba(255,255,255,.22);
+  --lg-tint-modal:rgba(255,255,255,.62);
   --lg-rim:rgba(255,255,255,.86);
   /* 内容区遮罩：正文直接压在照片上会看不清，这层保证可读又不挡死 */
   --lg-scrim:rgba(245,245,247,.72);
   /* 覆盖在面板之上的子面板必须接近不透明，否则下层列表会透上来 */
   --lg-panel:rgba(250,250,252,.72);
   --lg-blur:10px;
-  --lg-blur-modal:1.5px;   /* 弹窗模糊更浅，折射更明显 */
+  --lg-blur-modal:1px;   /* 弹窗模糊更浅，折射更明显 */
   --lg-sat:1.55;
   --lg-bright:1.02;
   --lg-refract:68;   /* 0-100，插件读取后作为强度初值 */
@@ -593,7 +593,6 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-avatar{
   border-radius:14px!important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.5)!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-gpa,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-chip,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .label:not([class*="label-"]),
@@ -782,6 +781,8 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-mask{
    以及课程详情里的属性标签，都只是文字，加框反而喧宾夺主。 */
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .label:not([class*="label-"]),
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .badge:not([class*="badge-"]),
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-gpa,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-gpa span,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-attr-pill,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-chip,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric em,
@@ -804,4 +805,9 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-grid > *{
   border-radius:16px!important;
   -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
   backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+}
+/* 空的服务格子不要留一个空框 */
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:empty,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:not(:has(*)){
+  display:none!important;
 }

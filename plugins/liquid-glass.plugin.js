@@ -24,7 +24,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.17";
+  var VERSION = "1.0.18";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
@@ -276,7 +276,10 @@
   function collect() {
     var out = [];
     var seen = new Set();
+    // 清爽模式里卡片才是主角，侧边栏不参与，否则它占一个名额、卡片就少一张
+    var cleanOpen = !!document.querySelector('#urppp-clean-root.open');
     for (var i = 0; i < GROUPS.length && out.length < MAX_TARGETS; i++) {
+      if (cleanOpen && GROUPS[i] === '#sidebar') continue;
       var nodes = document.querySelectorAll(GROUPS[i]);
       for (var j = 0; j < nodes.length && out.length < MAX_TARGETS; j++) {
         var el = nodes[j];
