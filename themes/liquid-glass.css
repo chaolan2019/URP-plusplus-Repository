@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.0.0
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.1
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
  * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
@@ -133,6 +133,18 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"].urppp-lg-clear{
 }
 
 /* ---------- 2. 页面骨架（纯色底 / 自定义背景透出） ---------- */
+/* 禁用边界回弹拉长（overscroll stretch）：Chromium 合成器线程的边界拉长不会
+   通知 JS 更新 getBoundingClientRect，会导致画布随卡片被拉成静态贴图。 */
+html[data-urppp-skin="liquid-glass"],
+html[data-urppp-skin="liquid-glass"] body,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-shell,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root #uc-score-wrap,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline,
+html[data-urppp-skin="liquid-glass"] #sidebar{
+  overscroll-behavior:none!important;
+}
 html[data-urppp-skin="liquid-glass"] body{
   background-color:var(--bg)!important;
   background-image:none!important;

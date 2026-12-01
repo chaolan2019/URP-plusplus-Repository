@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.0
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.1
  *
  * 架构（基于 Glisse 0kzh/glisse 光学渲染管线重构）：
  *  1. 主引擎（WebGL2 单通道光学着色器）：
@@ -26,7 +26,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.0';
+  var VERSION = '2.0.1';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -1224,8 +1224,10 @@
       bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
 
-    // 滚动、窗口缩放、过渡动画按需唤醒
-    window.addEventListener('scroll', function () { if (isSkinActive()) wake(200); }, { capture: true, passive: true });
+    // 滚动、滚轮/触控惯性、窗口缩放、过渡动画按需唤醒
+    window.addEventListener('scroll', function () { if (isSkinActive()) wake(240); }, { capture: true, passive: true });
+    window.addEventListener('wheel', function () { if (isSkinActive()) wake(280); }, { capture: true, passive: true });
+    window.addEventListener('touchmove', function () { if (isSkinActive()) wake(280); }, { capture: true, passive: true });
     window.addEventListener('resize', function () { if (isSkinActive()) { forceAllDirty(); wake(300); } }, { passive: true });
     document.addEventListener('transitionstart', function () { if (isSkinActive()) wake(400); }, { capture: true, passive: true });
     document.addEventListener('animationstart', function () { if (isSkinActive()) wake(420); }, { capture: true, passive: true });
