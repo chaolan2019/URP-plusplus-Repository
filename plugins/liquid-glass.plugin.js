@@ -24,7 +24,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.12";
+  var VERSION = "1.0.14";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
@@ -240,6 +240,8 @@
   // 顺序即优先级：同屏达到上限时保前面的
   var GROUPS = [
     '#urppp-clean-root .uc-modal.open',
+    '#urppp-cal-modal.open .cal-dialog',
+    '.cal-dialog',
     '#urppp-clean-root .uc-card',
     '#urppp-settings-panel.open',
     '#urppp-clean-root .uc-top',
@@ -307,7 +309,8 @@
     }
     var id = installFilter(el, item.w, item.h, radius, item.big ? 0.28 : RES);
     // 弹窗的模糊压小一点，否则折射被糊掉
-    var blurPx = el.classList.contains('uc-modal') ? Math.min(state.blur, 3) : state.blur;
+    var isModal = el.classList.contains('uc-modal') || el.classList.contains('cal-dialog');
+    var blurPx = isModal ? Math.min(state.blur, 2) : state.blur;
     var chain = 'url(#' + id + ') blur(' + blurPx + 'px) saturate(1.3) brightness(1.02)';
     try {
       el.style.setProperty('-webkit-backdrop-filter', chain, 'important');
@@ -529,6 +532,13 @@
     });
   }
 
+  // 弹窗/抽屉这类是靠点击后加 class 打开的，不产生会被观察到的节点变更。
+  // 点击后补一次扫描，让打开的面板也能拿到折射。
+  document.addEventListener('click', function () {
+    setTimeout(sweep, 260);
+    setTimeout(sweep, 700);
+  }, true);
+
   window.addEventListener('resize', function () { schedule(320, true); }, { passive: true });
   window.addEventListener('pageshow', function () { schedule(400); });
   document.addEventListener('visibilitychange', function () {
@@ -612,7 +622,7 @@
     if (tip) {
       if (!supported) tip.textContent = '当前浏览器不支持把 SVG 滤镜用于 backdrop-filter（仅 Chromium 支持），折射不生效，玻璃保持磨砂。';
       else if (!state.auto && !themeActive()) tip.textContent = '已强制开启：当前主题没有声明液态玻璃材质，效果可能不协调。';
-      else tip.textContent = '边缘折射由脚本生成位移图实现。同屏最多处理 ' + MAX_TARGETS + ' 个元素。';
+      else tip.textContent = 'v' + VERSION + ' · 边缘折射由脚本生成位移图实现，同屏最多处理 ' + MAX_TARGETS + ' 个元素。';
     }
   }
 

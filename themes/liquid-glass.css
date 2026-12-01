@@ -51,7 +51,7 @@ html[data-urppp-skin="liquid-glass"]{
   /* 覆盖在面板之上的子面板必须接近不透明，否则下层列表会透上来 */
   --lg-panel:rgba(250,247,242,.97);
   --lg-blur:10px;
-  --lg-blur-modal:3px;   /* 弹窗模糊更浅，折射更明显 */
+  --lg-blur-modal:1.5px;   /* 弹窗模糊更浅，折射更明显 */
   --lg-sat:1.55;
   --lg-bright:1.02;
   --lg-refract:68;   /* 0-100，插件读取后作为强度初值 */
@@ -124,11 +124,7 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"].urppp-lg-clear{
 /* ---------- 2. 页面骨架 ---------- */
 html[data-urppp-skin="liquid-glass"] body{
   background-color:var(--bg)!important;
-  background-image:
-    radial-gradient(1100px 720px at 12% 0%,#F8E4C8,transparent 62%),
-    radial-gradient(900px 640px at 92% 8%,#D6E2F2,transparent 60%),
-    radial-gradient(1000px 760px at 76% 100%,#D8E6D2,transparent 62%),
-    linear-gradient(160deg,#E3D8C9 0%,#D6C9B7 52%,#C9BBA7 100%)!important;
+  background-image:none!important;
   color:var(--text)!important;
 }
 html[data-urppp-skin="liquid-glass"].urppp-theme-dark body,
@@ -475,6 +471,7 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-sec{
 }
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-sec h3{color:var(--text)!important;font-size:13px!important;}
 /* 插件「液态玻璃」分区：跟随主题的按钮/滑块样式 */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-subpanel,
 html[data-urppp-skin="liquid-glass"] #urpppp-subpanel{
   background:var(--lg-panel)!important;
   border-left:1px solid var(--lg-rim)!important;
