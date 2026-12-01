@@ -124,7 +124,7 @@
       "type": "theme",
       "name": "液态玻璃",
       "description": "半透明磨砂表面加边缘折射，配自定义背景最好看。",
-      "version": "1.0.16",
+      "version": "1.0.17",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "1.9.4",
@@ -142,14 +142,14 @@
       "dynamic": true,
       "palettes": false,
       "cardCss": ".urppp-skin-card[data-skin=\"liquid-glass\"]{background:rgba(255,255,255,.62);color:#1F1915;border:1px solid rgba(255,255,255,.85);border-radius:20px;box-shadow:0 18px 40px -24px rgba(60,42,30,.45),inset 0 1px 0 rgba(255,255,255,.7);backdrop-filter:blur(14px) saturate(1.35);-webkit-backdrop-filter:blur(14px) saturate(1.35)}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-meta{color:inherit}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply{background:#2B231E;color:#FFF9F3;border:1px solid transparent;border-radius:12px;box-shadow:0 10px 22px -14px rgba(38,28,20,.9);transition:transform .16s ease,background .16s ease}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply:hover{background:#3C3129;transform:translateY(-1px)}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del{background:transparent;color:#1F1915;border:1px solid rgba(31,25,21,.28);border-radius:12px;box-shadow:none;transition:background .16s ease,color .16s ease,border-color .16s ease}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo:hover,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del:hover{background:rgba(31,25,21,.08);border-color:rgba(31,25,21,.4)}.urppp-skin-card[data-skin=\"liquid-glass\"].is-current{border-color:#2B231E}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply.is-current{background:#2B231E;color:#FFF9F3}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"]{background:rgba(30,34,42,.62);color:#F3EEE8;border-color:rgba(255,255,255,.16);box-shadow:0 22px 48px -26px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.1)}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc{color:inherit}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply{background:#F3EEE8;color:#1A1C21}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply:hover{background:#fff}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del{background:transparent;color:#F3EEE8;border-color:rgba(255,255,255,.28)}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo:hover,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del:hover{background:rgba(255,255,255,.12)}",
-      "signature": "yS3r+xg6thTA/jSMdp9BtVx5u8dk5PvMv2td0YZOpz7hZbhYYbHLAgiuKlCjVHZHzlSIZEhTxCTPLYxD6UVsDw=="
+      "signature": "8SMFOf38xgis+2VsyUfaDoTu5/tJ9koB1eIIlvarywwS1r89/oDJcgCecpt9hPvxvR+AoAz89Wblj0/IUdfnBA=="
     },
     {
       "id": "liquid-glass-refract",
       "type": "plugin",
       "name": "液态玻璃折射",
       "description": "给液态玻璃主题补上边缘折射，仅 Chromium 生效。",
-      "version": "1.0.16",
+      "version": "1.0.17",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "1.9.4",
@@ -159,7 +159,7 @@
         "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/liquid-glass.plugin.js"
       ],
       "allowJS": true,
-      "signature": "p88tRvR3tJnF5Dn9yBMWIT3SCkkbhk4IdAfeFbK+VmzsttICmQKVaQ1sZPSY/VrJJjJ2TqTkIPIf3KFmVnBlCw=="
+      "signature": "0QLI91ZZi+lHymelHtyJFeGc9EkYypCvathHeRQU9SUniLX/2AAYNIpIUftJTYivQQiI7ZLNq2fNgSoSyz1WCg=="
     }
   ],
   "pubkey": "lms9OwNzptGujodtFe/M2QDVNVLAX+y2BiRkr31G8Pw="

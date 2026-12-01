@@ -24,7 +24,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.16";
+  var VERSION = "1.0.17";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
@@ -538,8 +538,10 @@
   // 弹窗/抽屉这类是靠点击后加 class 打开的，不产生会被观察到的节点变更。
   // 点击后补一次扫描，让打开的面板也能拿到折射。
   document.addEventListener('click', function () {
-    setTimeout(sweep, 260);
-    setTimeout(sweep, 700);
+    sweep();
+    requestAnimationFrame(sweep);
+    setTimeout(sweep, 120);
+    setTimeout(sweep, 500);
   }, true);
 
   window.addEventListener('resize', function () { schedule(320, true); }, { passive: true });
