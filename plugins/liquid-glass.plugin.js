@@ -24,7 +24,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.4";
+  var VERSION = "1.0.12";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
@@ -73,6 +73,10 @@
 
   function themeActive() {
     try {
+      // 以皮肤 id 判定优先：主脚本刷新时会短暂重建主题样式表，
+      // 那一刻 --lg-refract 读不到，若只靠变量判断会被误判成「主题没了」，
+      // 于是整批滤镜被 clearAll 清掉，几百毫秒后才重新挂上——就是那次闪烁。
+      if (document.documentElement.getAttribute('data-urppp-skin') === 'liquid-glass') return true;
       return getComputedStyle(document.documentElement).getPropertyValue('--lg-refract').trim() !== '';
     } catch (e) { return false; }
   }
@@ -148,6 +152,21 @@
   }
 
   /* -------------------------------------------------------------- 滤镜 */
+  // 同一尺寸的位移图只算一次。主脚本重渲染卡片时节点是新的，
+  // 但尺寸通常不变，缓存命中后挂滤镜就是纯 DOM 操作，不会再有可感知的空窗。
+  var mapCache = new Map();
+  var MAP_CACHE_MAX = 24;
+
+  function cachedMap(w, h, opts) {
+    var key = w + 'x' + h + '@' + (opts.radius || 0) + '#' + (opts.circle ? 'c' : 'r') + '#' + Math.round((opts.k || 0) * 100) + '#' + opts.bevel;
+    var hit = mapCache.get(key);
+    if (hit) return hit;
+    var made = buildMap(w, h, opts);
+    if (mapCache.size >= MAP_CACHE_MAX) mapCache.delete(mapCache.keys().next().value);
+    mapCache.set(key, made);
+    return made;
+  }
+
   var NS = 'http://www.w3.org/2000/svg';
   var defs = null;
   var seq = 0;
@@ -172,7 +191,7 @@
   function installFilter(el, w, h, radius, res) {
     var circle = radius >= Math.min(w, h) / 2 - 2;
     var k = Math.min(0.62, (state.strength / 100) * 0.62);
-    var map = buildMap(w, h, {
+    var map = cachedMap(w, h, {
       radius: radius,
       circle: circle,
       res: res,
@@ -241,7 +260,8 @@
     var r = el.getBoundingClientRect();
     if (r.width < 80 || r.height < 40) return null;
     if (r.width * r.height > MAX_AREA) return null;
-    if (r.bottom < -60 || r.top > innerHeight + 60) return null;
+    // 刻意不做视口判断：滚出视口的卡片若被摘掉滤镜，下次 refresh 又要重装，
+    // 点一次按钮就会看到「先糊回磨砂、再变回折射」的闪烁。
     var cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') return null;
     if (Number(cs.opacity) < 0.99) return null;
@@ -271,6 +291,7 @@
   }
 
   var applied = new Map();   // el -> filterId
+  var sizes = new WeakMap(); // el -> 'w x h'，尺寸没变就不重建
   var saved = new Map();     // el -> 原 inline backdrop-filter
 
   function apply(item) {
@@ -299,6 +320,7 @@
   function release(el) {
     var id = applied.get(el);
     if (id) { removeFilter(id); applied.delete(el); }
+    sizes.delete(el);
     el.removeAttribute('data-urppp-lg');
     var prev = saved.get(el);
     if (prev) {
@@ -360,7 +382,11 @@
     });
     targets.forEach(function (t) {
       if (!t.el.__lgKey) t.el.__lgKey = 'g' + (seq++);
-      if (!applied.has(t.el)) apply(t);
+      var stamp = t.w + 'x' + t.h;
+      if (!applied.has(t.el) || sizes.get(t.el) !== stamp) {
+        sizes.set(t.el, stamp);
+        apply(t);
+      }
       if (ro) ro.observe(t.el);
     });
     syncSectionVisibility();
@@ -380,6 +406,75 @@
     });
   }
 
+  var SELECTOR = GROUPS.join(',');
+
+  // 清掉已经脱离文档的登记项。重渲染后旧节点还在 map 里占着名额，
+  // 新节点就会因为「已满」挂不上，直到 600ms 后那轮 refresh 才回收。
+  function prune() {
+    applied.forEach(function (id, el) {
+      if (!el.isConnected) release(el);
+    });
+  }
+
+  function matchesAny(el) {
+    try { return !!(el.matches && el.matches(SELECTOR)); } catch (e) { return false; }
+  }
+
+  // 新增节点立刻补上滤镜，不等节流；名额满了就交给下一轮 refresh 统一排序
+  function adopt(node) {
+    if (!shouldRun()) return;
+    prune();
+    if (applied.size >= MAX_TARGETS) return;
+    var candidates = [];
+    if (matchesAny(node)) candidates.push(node);
+    if (node.querySelectorAll) {
+      var inner = node.querySelectorAll(SELECTOR);
+      for (var i = 0; i < inner.length; i++) candidates.push(inner[i]);
+    }
+    candidates.forEach(function (el) {
+      if (applied.has(el) || !el.isConnected) return;
+      if (applied.size >= MAX_TARGETS) return;
+      var r = measure(el);
+      if (!r) return;
+      var item = { el: el, w: Math.round(r.width), h: Math.round(r.height), big: r.width * r.height > BIG_AREA };
+      el.__lgKey = el.__lgKey || ('g' + (seq++));
+      sizes.set(el, item.w + 'x' + item.h);
+      apply(item);
+      if (ro) ro.observe(el);
+    });
+  }
+
+  // 重建可能分几帧完成，单靠一次 adopt 会漏掉后插入的节点；
+  // 下一帧再扫一遍，把还没挂上的补上（只在有缺口时才跑）。
+  var sweepTries = 0;
+  function sweep() {
+    if (!shouldRun()) { sweepTries = 0; return; }
+    prune();
+    var nodes = document.querySelectorAll(SELECTOR);
+    for (var i = 0; i < nodes.length && applied.size < MAX_TARGETS; i++) {
+      var el = nodes[i];
+      if (applied.has(el) || !el.isConnected) continue;
+      var r = measure(el);
+      if (!r) continue;
+      el.__lgKey = el.__lgKey || ('g' + (seq++));
+      sizes.set(el, Math.round(r.width) + 'x' + Math.round(r.height));
+      apply({ el: el, w: Math.round(r.width), h: Math.round(r.height), big: r.width * r.height > BIG_AREA });
+      if (ro) ro.observe(el);
+    }
+    // 还有没挂上的（多半是刚插入、布局未完成），再等两帧重试，最多 10 次
+    var still = 0;
+    nodes = document.querySelectorAll(SELECTOR);
+    for (var j = 0; j < nodes.length; j++) {
+      if (!nodes[j].hasAttribute('data-urppp-lg')) still += 1;
+    }
+    if (still > 0 && sweepTries < 10) {
+      sweepTries += 1;
+      requestAnimationFrame(sweep);
+    } else {
+      sweepTries = 0;
+    }
+  }
+
   var mo = null;
   function startObserve() {
     if (mo || typeof MutationObserver !== 'function') return;
@@ -388,7 +483,38 @@
       // 否则站点每切一次 class 都会触发一次全量收集。
       for (var i = 0; i < records.length; i++) {
         var r = records[i];
-        if (r.type === 'childList' && r.addedNodes && r.addedNodes.length) { schedule(400); return; }
+        if (r.type === 'childList') {
+          var touched = false;
+          // 先把被移除的卡片占用的名额还回来：重渲染时新旧卡片会短暂共存，
+          // 名额被旧节点占满，新卡片就挂不上，用户看到的就是「先糊一下」。
+          if (r.removedNodes && r.removedNodes.length) {
+            for (var q = 0; q < r.removedNodes.length; q++) {
+              var gone = r.removedNodes[q];
+              if (gone.nodeType !== 1) continue;
+              // 只是移动位置（remove+insert 同一批）的节点仍然连接着，
+              // 这时摘掉滤镜会白闪一次，放过它。
+              if (gone.isConnected) continue;
+              if (applied.has(gone)) { release(gone); }
+              if (gone.querySelectorAll) {
+                gone.querySelectorAll('[data-urppp-lg="on"]').forEach(function (el) {
+                  if (applied.has(el)) release(el);
+                });
+              }
+              touched = true;
+            }
+          }
+          if (r.addedNodes && r.addedNodes.length) {
+            for (var k = 0; k < r.addedNodes.length; k++) {
+              if (r.addedNodes[k].nodeType === 1) adopt(r.addedNodes[k]);
+            }
+            touched = true;
+          }
+          if (touched) {
+            requestAnimationFrame(sweep);
+            schedule(600);
+          }
+          return;
+        }
         if (r.type === 'attributes' && (r.target === document.documentElement || r.target === document.body)) {
           schedule(500);
           return;
