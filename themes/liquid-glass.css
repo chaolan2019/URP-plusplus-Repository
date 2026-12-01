@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.0.8
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.9
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
  * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
@@ -133,18 +133,18 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"].urppp-lg-clear{
 }
 
 /* ---------- 2. 页面骨架（纯色底 / 自定义背景透出） ---------- */
-/* 禁用边界回弹拉长（overscroll stretch）：Chromium 合成器线程的边界拉长不会
-   通知 JS 更新 getBoundingClientRect，会导致画布随卡片被拉成静态贴图。 */
-html[data-urppp-skin="liquid-glass"],
-html[data-urppp-skin="liquid-glass"] body,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-shell,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root #uc-score-wrap,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel #urpppp-subpanel .urpppp-sub-body,
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline,
-html[data-urppp-skin="liquid-glass"] #sidebar{
+/* 仅在非 Chromium 回退到 WebGL2 画布引擎时（html.urppp-lg-webgl）禁用边界拉长，
+   Chromium 走合成器原生 backdrop-filter，完整保留原生边界弹性与实时折射共存。 */
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"],
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] body,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-shell,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #urppp-clean-root #uc-score-wrap,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #urppp-settings-panel #urpppp-subpanel .urpppp-sub-body,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline,
+html.urppp-lg-webgl[data-urppp-skin="liquid-glass"] #sidebar{
   overscroll-behavior:none!important;
 }
 html[data-urppp-skin="liquid-glass"] body{
@@ -334,7 +334,7 @@ html[data-urppp-skin="liquid-glass"] #sidebar[data-lg-drawn="whole"]{
 html[data-urppp-skin="liquid-glass"] [data-lg-drawn="whole"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
   box-shadow:var(--shadow)!important;
 }
-html[data-urppp-skin="liquid-glass"] [data-lg-overlay="1"]{
+html[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
   box-shadow:var(--shadow)!important;
 }
 html[data-urppp-skin="liquid-glass"] .urppp-lg-drawn{

@@ -1,17 +1,14 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.8
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.9
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
- *  1. 底层玻璃（WebGL2 单通道光学着色器）：
- *     开启自定义背景（html.urppp-custom-bg）时，将背景图一次性上传为共享
- *     WebGL2 Mipmap 纹理，为直接覆盖在壁纸上的卡片与顶栏/常驻侧栏渲染：
- *       - Apple 圆弧斜面折射公式：bend * (1 - sqrt((2 - x) * x))
- *       - 7 采样平滑光谱色散 + 硬件 Mipmap 5-tap 磨砂
- *       - 双源定向边缘高光（iOS 26.1 左上主光 + 右下反射 + 0.5px 外细线）
- *       - 完整联动自定义背景遮罩（--urppp-bg-mask / --urppp-bg-blur / 暗色压暗）
- *  2. 浮层玻璃（原生实景 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光边缘）：
- *     弹窗、设置界面与清爽侧边抽屉浮在卡片之上，通过原生 backdrop-filter 实时
- *     透出并折射底层真实 DOM 卡片与壁纸，并叠加中心透明的双源定向高光边缘层。
+ *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
+ *     所有卡片、弹窗、设置界面与侧边抽屉均在浏览器 GPU 合成器线程上与滚动同帧完成
+ *     Apple 斜面曲率折射、色散与磨砂，滚动期间 0ms JS 重绘、0 帧相位割裂，且完整
+ *     保留 Edge / 系统原生边界弹性拉长与弹窗实景透出底层卡片。
+ *  2. 非 Chromium 回退引擎（Safari / Firefox）：
+ *     浮层保留原生 backdrop-filter 实景透出底层卡片与双源高光；底层卡片在开启
+ *     自定义背景时由共享 WebGL2 单通道着色器接管。
  *  3. 严格主题隔离：
  *     仅在 data-urppp-skin="liquid-glass" 时运行并展示设置分区；切回其他主题
  *     时立即清理画布、滤镜、高光层、内联变量与设置项，零残留。
@@ -20,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.8';
+  var VERSION = '2.0.9';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -87,9 +84,6 @@
   }
   function reducedTransparency() {
     try { return matchMedia('(prefers-reduced-transparency: reduce)').matches; } catch (e) { return false; }
-  }
-  function reducedMotion() {
-    try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
   }
   function supportsBackdropSvg() {
     try {
@@ -622,7 +616,7 @@
     }
 
     var defs = ensureSvgDefs();
-    if (svgFilterCache.size > 24) {
+    if (svgFilterCache.size > 48) {
       var oldestKey = svgFilterCache.keys().next().value;
       var oldestId = svgFilterCache.get(oldestKey);
       var oldEl = document.getElementById(oldestId);
@@ -657,13 +651,28 @@
     }
     var entry = overlayRimEntries.get(el);
     if (!entry) {
+      var cs = getComputedStyle(el);
+      var forcedPos = cs.position === 'static';
+      var origPos = '';
+      if (forcedPos) {
+        origPos = el.style.position;
+        el.style.position = 'relative';
+      }
       var layer = document.createElement('i');
       layer.className = 'urppp-lg-rim';
       layer.setAttribute('aria-hidden', 'true');
       var canvas = document.createElement('canvas');
       layer.appendChild(canvas);
       el.appendChild(layer);
-      entry = { el: el, layer: layer, canvas: canvas, ctx: canvas.getContext('2d'), sig: '' };
+      entry = {
+        el: el,
+        layer: layer,
+        canvas: canvas,
+        ctx: canvas.getContext('2d'),
+        sig: '',
+        forcedPos: forcedPos,
+        origPos: origPos
+      };
       overlayRimEntries.set(el, entry);
     }
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -682,7 +691,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
 
-    // Apple iOS 26.1 双源定向高光（左上主光 + 右下反射，中心完全透明不遮挡底层卡片）
+    // Apple iOS 26.1 双源定向高光（左上主光 + 右下反射，中心完全透明）
     var g = ctx.createLinearGradient(0, 0, cw, ch);
     g.addColorStop(0.00, 'rgba(255,255,255,' + clamp(rimShine * 0.92, 0, 0.95).toFixed(3) + ')');
     g.addColorStop(0.26, 'rgba(255,255,255,' + clamp(rimShine * 0.24, 0, 0.5).toFixed(3) + ')');
@@ -700,6 +709,10 @@
     var entry = overlayRimEntries.get(el);
     if (!entry) return;
     if (entry.layer && entry.layer.parentNode) entry.layer.parentNode.removeChild(entry.layer);
+    if (entry.forcedPos) {
+      if (entry.origPos) el.style.position = entry.origPos;
+      else el.style.removeProperty('position');
+    }
     overlayRimEntries.delete(el);
   }
 
@@ -709,8 +722,8 @@
       el.style.removeProperty('-webkit-backdrop-filter');
       svgApplied.delete(el);
     }
-    if (el.getAttribute('data-lg-overlay') === '1') {
-      el.removeAttribute('data-lg-overlay');
+    if (el.getAttribute('data-lg-native') === '1') {
+      el.removeAttribute('data-lg-native');
     }
     removeOverlayRim(el);
   }
@@ -719,12 +732,16 @@
     svgApplied.forEach(function (_, el) {
       el.style.removeProperty('backdrop-filter');
       el.style.removeProperty('-webkit-backdrop-filter');
-      if (el.getAttribute('data-lg-overlay') === '1') el.removeAttribute('data-lg-overlay');
+      if (el.getAttribute('data-lg-native') === '1') el.removeAttribute('data-lg-native');
     });
     svgApplied.clear();
     overlayRimEntries.forEach(function (entry) {
       if (entry.layer && entry.layer.parentNode) entry.layer.parentNode.removeChild(entry.layer);
-      if (entry.el && entry.el.getAttribute('data-lg-overlay') === '1') entry.el.removeAttribute('data-lg-overlay');
+      if (entry.forcedPos && entry.el) {
+        if (entry.origPos) entry.el.style.position = entry.origPos;
+        else entry.el.style.removeProperty('position');
+      }
+      if (entry.el && entry.el.getAttribute('data-lg-native') === '1') entry.el.removeAttribute('data-lg-native');
     });
     overlayRimEntries.clear();
     activeOverlayCount = 0;
@@ -746,6 +763,15 @@
   var cachedCandidates = [];
   var cachedRoot = null;
   var MAX_CARD_PIXELS = lowEnd ? 220000 : 380000;
+  var resizeObs = null;
+
+  function ensureResizeObserver() {
+    if (resizeObs || typeof ResizeObserver === 'undefined') return resizeObs;
+    resizeObs = new ResizeObserver(function () {
+      if (isSkinActive()) wake(140);
+    });
+    return resizeObs;
+  }
 
   function isCleanModeOpen() {
     var cr = document.getElementById('urppp-clean-root');
@@ -831,9 +857,16 @@
     }
     cachedCandidates = list;
     scanDirty = false;
+    var ro = ensureResizeObserver();
+    if (ro) {
+      ro.disconnect();
+      for (var ri = 0; ri < list.length; ri++) {
+        ro.observe(list[ri].el);
+      }
+    }
   }
 
-  function collectTargets() {
+  function collectTargets(forCompositor) {
     if (scanDirty) refreshCandidates();
     var found = [];
     var vw = window.innerWidth;
@@ -857,9 +890,12 @@
         }
       }
 
-      var rect = el.getBoundingClientRect();
-      if (rect.width < 16 || rect.height < 16) continue;
-      if (rect.bottom <= -48 || rect.top >= vh + 48 || rect.right <= -48 || rect.left >= vw + 48) continue;
+      var rect = null;
+      if (!forCompositor) {
+        rect = el.getBoundingClientRect();
+        if (rect.width < 16 || rect.height < 16) continue;
+        if (rect.bottom <= -48 || rect.top >= vh + 48 || rect.right <= -48 || rect.left >= vw + 48) continue;
+      }
 
       found.push({ el: el, role: c.role, rect: rect, ow: ow, oh: oh, meta: c });
     }
@@ -1028,270 +1064,28 @@
     return true;
   }
 
-  /* -------------------------------------- Edge 式短回弹（直接跟手 + 惯性剥离） */
-  // 用 overscroll-behavior:none 屏蔽合成器盲拉后，改由主线程按时间窗口与惯性特征驱动
-  // Edge 式轻微 scaleY 拉长：
-  //  - 手指在触控板/屏幕推进期间直接映射（0 弹簧延迟、不丢弃小 deltaY，完全跟手）；
-  //  - 通过时间间隔（60ms 无输入）与快扫后单调衰减惯性尾波剥离判定松手，立刻触发高刚度
-  //    短回弹（约 150-180ms 复位）；
-  //  - stepElastics 在 renderFrame 开头执行，确保拉伸与 WebGL2 折射坐标同帧重绘。
-  var ELASTIC_MAX = 0.048; // 最大轻微拉长 4.8%，贴近 Edge 边界弹性
-  var elasticStates = new Map();
-  var lastElasticTime = 0;
-
-  function resolveElasticPair(targetNode) {
-    if (!targetNode || !targetNode.closest) return null;
-    var scroller = targetNode.closest(
-      '#urppp-clean-root .uc-shell, #urppp-settings-panel .urppp-set-body, #urppp-settings-panel .urppp-store-sub-body, #urpppp-subpanel .urpppp-sub-body, #urppp-clean-root .uc-modal-bd'
-    );
-    if (scroller) {
-      var inner = null;
-      if (scroller.classList.contains('uc-shell')) {
-        inner = scroller.querySelector('.uc-shell-inner');
-      } else if (scroller.classList.contains('urppp-set-body')) {
-        inner = scroller.querySelector('.urppp-set-pane.ac');
-      } else {
-        inner = scroller.firstElementChild;
-      }
-      if (!inner || inner.nodeType !== 1) return null;
-      return { scroller: scroller, inner: inner };
-    }
-    // 首页 / 常规教务页面：顶栏与侧栏固定不动，仅对 .main-content 施加同帧弹性拉长
-    if (isCleanModeOpen()) return null;
-    if (targetNode.closest('#navbar, #sidebar, #urppp-settings-panel, #urppp-cal-modal, .modal')) return null;
-    if (document.querySelector('#urppp-settings-panel.open, #urppp-cal-modal.open, .modal.in, .modal.show')) return null;
-    // 若落在页面内部可独立滚动容器内（如 FullCalendar .fc-scroller），不抢占外层弹性
-    for (var p = targetNode; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      if (p.scrollHeight > p.clientHeight + 2) {
-        var ov = getComputedStyle(p).overflowY;
-        if (ov === 'auto' || ov === 'scroll') return null;
-      }
-    }
-    var docScroller = document.scrollingElement || document.documentElement;
-    var mainInner = document.querySelector('#main-container > .main-content') || document.getElementById('page-content-template');
-    if (!docScroller || !mainInner) return null;
-    return { scroller: docScroller, inner: mainInner };
-  }
-
-  function getElasticState(scroller, inner) {
-    var st = elasticStates.get(scroller);
-    if (!st) {
-      st = {
-        scroller: scroller,
-        inner: inner,
-        pull: 0,
-        value: 0,
-        velocity: 0,
-        target: 0,
-        side: 0,          // 1 = 顶边向下拉长, -1 = 底边向上拉长
-        touching: false,
-        releasing: false, // false = 直接跟手；true = 松手短回弹
-        peakDelta: 0,
-        prevDelta: 0,
-        decayStreak: 0,
-        coasting: false,
-        lastEventTime: 0,
-        releaseTimer: 0
-      };
-      elasticStates.set(scroller, st);
-    } else if (st.inner !== inner) {
-      resetElasticInner(st);
-      st.inner = inner;
-    }
-    return st;
-  }
-
-  function resetElasticInner(st) {
-    if (st.inner && st.inner.style) {
-      st.inner.style.removeProperty('transform');
-      st.inner.style.removeProperty('transform-origin');
-      st.inner.style.removeProperty('will-change');
-    }
-  }
-
-  function clearElasticsAll() {
-    elasticStates.forEach(function (st) {
-      clearTimeout(st.releaseTimer);
-      resetElasticInner(st);
-    });
-    elasticStates.clear();
-  }
-
-  function triggerElasticRelease(st) {
-    clearTimeout(st.releaseTimer);
-    st.pull = 0;
-    st.target = 0;
-    st.touching = false;
-    st.releasing = true;
-    lastElasticTime = performance.now();
-    wake(240);
-  }
-
-  function advanceSpring(st, dt, stiffness, damping) {
-    var x = st.value - st.target;
-    var v = st.velocity;
-    var half = damping * 0.5;
-    var disc = half * half - stiffness;
-    if (Math.abs(disc) < 1e-4) {
-      var dec = Math.exp(-half * dt);
-      var b = v + half * x;
-      st.value = st.target + dec * (x + b * dt);
-      st.velocity = dec * (v - half * b * dt);
-    } else if (disc > 0) {
-      var root = Math.sqrt(disc);
-      var r1 = -half + root;
-      var r2 = -half - root;
-      var a = (v - r2 * x) / (r1 - r2);
-      var c = x - a;
-      st.value = st.target + a * Math.exp(r1 * dt) + c * Math.exp(r2 * dt);
-      st.velocity = a * r1 * Math.exp(r1 * dt) + c * r2 * Math.exp(r2 * dt);
-    } else {
-      var omega = Math.sqrt(-disc);
-      var dec2 = Math.exp(-half * dt);
-      var cos = Math.cos(omega * dt);
-      var sin = Math.sin(omega * dt);
-      st.value = st.target + dec2 * (x * cos + ((v + half * x) / omega) * sin);
-      st.velocity = dec2 * (v * cos - ((half * v + stiffness * x) / omega) * sin);
-    }
-  }
-
-  function stepElastics(now) {
-    if (!elasticStates.size) { lastElasticTime = now; return false; }
-    var dt = lastElasticTime ? clamp((now - lastElasticTime) / 1000, 0.001, 0.1) : 0.016;
-    lastElasticTime = now;
-    var active = false;
-
-    elasticStates.forEach(function (st, scroller) {
-      if (!scroller.isConnected || !st.inner || !st.inner.isConnected) {
-        clearTimeout(st.releaseTimer);
-        elasticStates.delete(scroller);
-        return;
-      }
-
-      if (st.releasing) {
-        // Edge 式高刚度短回弹：约 150-180ms 干脆复位
-        advanceSpring(st, dt, 840, 52);
-        if (st.value < 0) { st.value = 0; st.velocity = 0; }
-        if (st.value < 0.0007 && Math.abs(st.velocity) < 0.005) {
-          st.value = 0;
-          st.velocity = 0;
-          st.pull = 0;
-          st.side = 0;
-          resetElasticInner(st);
-          if (!st.coasting) elasticStates.delete(scroller);
-          return;
-        }
-      } else {
-        // 跟手阶段直接贴合目标，零弹簧延迟
-        st.value = st.target;
-        st.velocity = 0;
-      }
-
-      if (st.value <= 0.0001) return;
-      active = true;
-      st.inner.style.willChange = 'transform';
-      st.inner.style.transformOrigin = st.side < 0 ? '50% 100%' : '50% 0%';
-      st.inner.style.transform = 'scaleY(' + (1 + st.value).toFixed(5) + ')';
-    });
-    return active;
-  }
-
-  function feedElasticDelta(scroller, inner, deltaY, isTouch) {
-    if (!isSkinActive() || reducedMotion()) return;
-    var isDoc = scroller === document.documentElement || scroller === document.body;
-    var viewH = isDoc ? window.innerHeight : scroller.clientHeight;
-    var maxScroll = Math.max(0, scroller.scrollHeight - viewH);
-    var atTop = scroller.scrollTop <= 0.5;
-    var atBottom = scroller.scrollTop >= maxScroll - 1.5;
-
-    var existing = elasticStates.get(scroller);
-    // 反向滚动：立刻松手回弹，不阻滞正常滚动
-    if (existing && ((existing.side > 0 && deltaY > 0) || (existing.side < 0 && deltaY < 0))) {
-      existing.coasting = false;
-      triggerElasticRelease(existing);
-      return;
-    }
-
-    var side = 0;
-    var amount = 0;
-    if (atTop && deltaY < 0) { side = 1; amount = -deltaY; }
-    else if (atBottom && deltaY > 0) { side = -1; amount = deltaY; }
-    else return;
-
-    var now = performance.now();
-    var wasEmpty = elasticStates.size === 0;
-    var st = getElasticState(scroller, inner);
-    var gap = st.lastEventTime ? (now - st.lastEventTime) : 999;
-    st.lastEventTime = now;
-
-    if (!isTouch) {
-      // 超过 95ms 无事件视为新一轮触控板手势，重置惯性检测状态
-      if (gap > 95) {
-        st.coasting = false;
-        st.peakDelta = 0;
-        st.prevDelta = 0;
-        st.decayStreak = 0;
-      }
-      // 惯性尾波期间若手指重新加速推入，立刻退出 coasting 恢复跟手
-      if (st.coasting) {
-        if (amount > st.prevDelta * 1.35 + 2) {
-          st.coasting = false;
-          st.peakDelta = amount;
-          st.decayStreak = 0;
-        } else {
-          st.prevDelta = amount;
-          return;
-        }
-      }
-      if (amount > st.peakDelta) st.peakDelta = amount;
-      if (st.prevDelta > 0 && amount <= st.prevDelta) st.decayStreak += 1;
-      else st.decayStreak = 0;
-      st.prevDelta = amount;
-
-      // 快扫抬手后的单调衰减惯性尾波（峰值 >= 16 且连续 3 帧单调衰减至峰值 60% 以下）
-      // 立刻触发短回弹，不再被尾波拖住；缓慢轻推（峰值 < 16 或 delta 波动）全程 1:1 跟手
-      if (st.peakDelta >= 16 && st.decayStreak >= 3 && amount < st.peakDelta * 0.6) {
-        st.coasting = true;
-        triggerElasticRelease(st);
-        return;
-      }
-    }
-
-    if (st.side && st.side !== side) { st.pull = 0; st.value = 0; st.velocity = 0; }
-    st.side = side;
-    st.touching = !!isTouch;
-    st.releasing = false;
-    st.pull = Math.min(640, st.pull + amount * (isTouch ? 1.0 : 0.72));
-    st.target = ELASTIC_MAX * (1 - 1 / (1 + st.pull / 220));
-    st.value = st.target;
-    if (wasEmpty) lastElasticTime = now;
-
-    if (!isTouch) {
-      clearTimeout(st.releaseTimer);
-      // 手指在触控板停留停止滑动 60ms 后立刻短回弹
-      st.releaseTimer = setTimeout(function () {
-        st.coasting = false;
-        triggerElasticRelease(st);
-      }, 60);
-    }
-    wake(220);
-  }
-
-  var touchTrack = null;
-
   /* -------------------------------------------------- 主渲染调度（按需唤醒） */
   var rafId = 0;
   var wakeUntil = 0;
-  var engineMode = 'frost'; // 'webgl2' | 'svg' | 'frost'
+  var engineMode = 'frost'; // 'compositor' | 'webgl2' | 'frost'
   var rootObs = null;
   var isTornDown = false;
   var inRender = false;
   var lastRenderMs = 0;
 
+  function setWebglRootFlag(on) {
+    var root = document.documentElement;
+    if (root.classList.contains('urppp-lg-webgl') !== !!on) {
+      root.classList.toggle('urppp-lg-webgl', !!on);
+      if (rootObs) rootObs.takeRecords();
+    }
+  }
+
   function applyRootVars() {
     var root = document.documentElement;
     if (!isSkinActive()) {
       if (root.classList.contains('urppp-lg-clear')) root.classList.remove('urppp-lg-clear');
+      if (root.classList.contains('urppp-lg-webgl')) root.classList.remove('urppp-lg-webgl');
       ['--lg-blur', '--lg-blur-modal', '--lg-glass-bend', '--lg-glass-dispersion', '--lg-rim-shine'].forEach(function (p) {
         if (root.style.getPropertyValue(p)) root.style.removeProperty(p);
       });
@@ -1328,11 +1122,10 @@
         return;
       }
 
-      var elasticMoving = stepElastics(lastRenderMs);
-
       if (!fromScroll) ensureSection();
 
       if (!state.on || reducedTransparency()) {
+        setWebglRootFlag(false);
         teardownDrawnAll();
         clearSvgAll();
         engineMode = 'frost';
@@ -1340,109 +1133,159 @@
         return;
       }
 
-      var useWebGL = hasCustomBg() && ensureBgTexture();
-      var targets = collectTargets();
       var snap = (styleDirty || !cachedRoot) ? refreshRootSnapshot() : cachedRoot;
-      var baseTargets = [];
-      var overlayTargets = [];
-      for (var ti = 0; ti < targets.length; ti++) {
-        if (targets[ti].meta.isOverlay) overlayTargets.push(targets[ti]);
-        else baseTargets.push(targets[ti]);
-      }
-
+      var nativeRim = snap.dark ? state.rim * 0.65 : state.rim;
+      if (state.clear) nativeRim = Math.min(1, nativeRim * 1.25);
+      var satStr = snap.sat.toFixed(2);
+      var gainStr = snap.gain.toFixed(2);
       var drewAny = false;
 
-      // 1. 浮层（弹窗 / 设置界面 / 侧边抽屉）：始终用原生 backdrop-filter 实景透出底层卡片 + SVG 折射/色散 + 透明双源高光边
-      var keepOverlay = new Set();
-      var overlayRim = snap.dark ? state.rim * 0.65 : state.rim;
-      if (state.clear) overlayRim = Math.min(1, overlayRim * 1.25);
-
-      for (var oi = 0; oi < overlayTargets.length; oi++) {
-        var o = overlayTargets[oi];
-        keepOverlay.add(o.el);
-        if (drawnEntries.has(o.el)) removeLayerFor(o.el);
-
-        var oBlur = state.modalBlur;
-        var oRadius = clamp(o.meta.rawRadius, 0, Math.min(o.ow, o.oh) * 0.5);
-        var satStr = snap.sat.toFixed(2);
-        var gainStr = snap.gain.toFixed(2);
-        var filterVal = '';
-        if (svgBackdropOk && state.bend > 0.05) {
-          var fid = getSvgFilterId(o.ow, o.oh, oRadius, state.bend, state.dispersion);
-          filterVal = 'url(#' + fid + ') blur(' + oBlur + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
-        } else {
-          filterVal = 'blur(' + oBlur + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
-        }
-        if (svgApplied.get(o.el) !== filterVal) {
-          o.el.style.setProperty('backdrop-filter', filterVal, 'important');
-          o.el.style.setProperty('-webkit-backdrop-filter', filterVal, 'important');
-          svgApplied.set(o.el, filterVal);
-        }
-        if (o.el.getAttribute('data-lg-overlay') !== '1') {
-          o.el.setAttribute('data-lg-overlay', '1');
-        }
-        var cw = o.el.clientWidth || Math.max(0, o.ow - o.meta.bl - o.meta.br);
-        var ch = o.el.clientHeight || Math.max(0, o.oh - o.meta.bt - o.meta.bb);
-        syncOverlayRim(o.el, cw, ch, oRadius, overlayRim);
-      }
-      svgApplied.forEach(function (_, el) {
-        if (!keepOverlay.has(el)) removeOverlayFor(el);
-      });
-      overlayRimEntries.forEach(function (_, el) {
-        if (!keepOverlay.has(el)) removeOverlayRim(el);
-      });
-      activeOverlayCount = keepOverlay.size;
-
-      // 2. 底层卡片与顶栏/常驻侧栏：开启自定义背景时由 WebGL2 单通道着色器接管
-      if (useWebGL) {
-        engineMode = 'webgl2';
-        var st = getStage();
-        if (st && bgTex.tex) {
-          var targetSet = new Set();
-          var vw = window.innerWidth;
-          var vh = window.innerHeight;
-          var bgBoxW = vw + 64;
-          var bgBoxH = vh + 64;
-          var coverScale = Math.max(bgBoxW / bgTex.natW, bgBoxH / bgTex.natH);
-          var drawW = bgTex.natW * coverScale;
-          var drawH = bgTex.natH * coverScale;
-          var bgGeom = {
-            vw: vw,
-            vh: vh,
-            drawW: drawW,
-            drawH: drawH,
-            drawX: -32 + (bgBoxW - drawW) * 0.5,
-            drawY: -32 + (bgBoxH - drawH) * 0.5
-          };
-
-          // 每帧仅绑定一次 Program / VAO / 背景纹理，避免逐卡重复切换 GL 状态
-          var gl = st.gl;
-          gl.useProgram(st.prog);
-          gl.bindVertexArray(st.vao);
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, bgTex.tex);
-
-          for (var i = 0; i < baseTargets.length; i++) {
-            var t = baseTargets[i];
-            targetSet.add(t.el);
-            var entry = drawnEntries.get(t.el) || createLayerFor(t.el, t.role);
-            entry.role = t.role;
-            if (drawSurfaceWebGL(st, entry, t.rect, t.ow, t.oh, t.meta, snap, bgGeom)) drewAny = true;
-          }
-          drawnEntries.forEach(function (_, el) {
-            if (!targetSet.has(el)) removeLayerFor(el);
-          });
-          activeDrawnCount = drawnEntries.size;
-        }
-      } else {
+      // 主引擎（Chromium）：全量 GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射 + 透明双源高光边
+      // 滚动期间 0ms JS 重绘、0 帧相位割裂，原生边界弹性拉长与弹窗实景透出底层卡片天然共存
+      if (svgBackdropOk) {
+        setWebglRootFlag(false);
         if (drawnEntries.size) teardownDrawnAll();
-        engineMode = (svgBackdropOk && state.bend > 0.05 && activeOverlayCount > 0) ? 'svg' : 'frost';
+        engineMode = 'compositor';
+
+        var targets = collectTargets(true);
+        var keepNative = new Set();
+
+        for (var ci = 0; ci < targets.length; ci++) {
+          var item = targets[ci];
+          keepNative.add(item.el);
+
+          var isOv = item.meta.isOverlay;
+          var isFlush = item.role === 'chrome';
+          var blurPx = isOv ? state.modalBlur : (isFlush ? Math.min(state.uiBlur, 12) : state.uiBlur);
+          var radius = clamp(item.meta.rawRadius, 0, Math.min(item.ow, item.oh) * 0.5);
+          var filterVal = '';
+
+          if (!isFlush && state.bend > 0.05) {
+            var useDisp = (isOv || state.uiBlur <= 4) && state.dispersion > 0.05;
+            var fid = getSvgFilterId(item.ow, item.oh, radius, state.bend, useDisp ? state.dispersion : 0);
+            if (useDisp || blurPx <= 4) {
+              filterVal = 'url(#' + fid + ') blur(' + blurPx + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
+            } else {
+              filterVal = 'blur(' + blurPx + 'px) url(#' + fid + ') saturate(' + satStr + ') brightness(' + gainStr + ')';
+            }
+          } else {
+            filterVal = 'blur(' + blurPx + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
+          }
+
+          if (svgApplied.get(item.el) !== filterVal) {
+            item.el.style.setProperty('backdrop-filter', filterVal, 'important');
+            item.el.style.setProperty('-webkit-backdrop-filter', filterVal, 'important');
+            svgApplied.set(item.el, filterVal);
+          }
+          if (item.el.getAttribute('data-lg-native') !== '1') {
+            item.el.setAttribute('data-lg-native', '1');
+          }
+          if (!isFlush && item.role !== 'drawer') {
+            var cw = item.el.clientWidth || Math.max(0, item.ow - item.meta.bl - item.meta.br);
+            var ch = item.el.clientHeight || Math.max(0, item.oh - item.meta.bt - item.meta.bb);
+            syncOverlayRim(item.el, cw, ch, radius, nativeRim);
+          } else {
+            removeOverlayRim(item.el);
+          }
+        }
+
+        svgApplied.forEach(function (_, el) {
+          if (!keepNative.has(el)) removeOverlayFor(el);
+        });
+        overlayRimEntries.forEach(function (_, el) {
+          if (!keepNative.has(el)) removeOverlayRim(el);
+        });
+        activeOverlayCount = keepNative.size;
         activeDrawnCount = 0;
+      } else {
+        // 非 Chromium 回退（Safari / Firefox）：浮层保持原生磨砂 + 双源高光透出卡片，底层卡片有自定义背景时走 WebGL2
+        var useWebGL = hasCustomBg() && ensureBgTexture();
+        setWebglRootFlag(useWebGL);
+        var fbTargets = collectTargets(false);
+        var baseTargets = [];
+        var overlayTargets = [];
+        for (var ti = 0; ti < fbTargets.length; ti++) {
+          if (fbTargets[ti].meta.isOverlay) overlayTargets.push(fbTargets[ti]);
+          else baseTargets.push(fbTargets[ti]);
+        }
+
+        var keepOverlay = new Set();
+        for (var oi = 0; oi < overlayTargets.length; oi++) {
+          var o = overlayTargets[oi];
+          keepOverlay.add(o.el);
+          if (drawnEntries.has(o.el)) removeLayerFor(o.el);
+
+          var oRadius = clamp(o.meta.rawRadius, 0, Math.min(o.ow, o.oh) * 0.5);
+          var fbFilter = 'blur(' + state.modalBlur + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
+          if (svgApplied.get(o.el) !== fbFilter) {
+            o.el.style.setProperty('backdrop-filter', fbFilter, 'important');
+            o.el.style.setProperty('-webkit-backdrop-filter', fbFilter, 'important');
+            svgApplied.set(o.el, fbFilter);
+          }
+          if (o.el.getAttribute('data-lg-native') !== '1') {
+            o.el.setAttribute('data-lg-native', '1');
+          }
+          var ocw = o.el.clientWidth || Math.max(0, o.ow - o.meta.bl - o.meta.br);
+          var och = o.el.clientHeight || Math.max(0, o.oh - o.meta.bt - o.meta.bb);
+          syncOverlayRim(o.el, ocw, och, oRadius, nativeRim);
+        }
+        svgApplied.forEach(function (_, el) {
+          if (!keepOverlay.has(el)) removeOverlayFor(el);
+        });
+        overlayRimEntries.forEach(function (_, el) {
+          if (!keepOverlay.has(el)) removeOverlayRim(el);
+        });
+        activeOverlayCount = keepOverlay.size;
+
+        if (useWebGL) {
+          engineMode = 'webgl2';
+          var st = getStage();
+          if (st && bgTex.tex) {
+            var targetSet = new Set();
+            var vw = window.innerWidth;
+            var vh = window.innerHeight;
+            var bgBoxW = vw + 64;
+            var bgBoxH = vh + 64;
+            var coverScale = Math.max(bgBoxW / bgTex.natW, bgBoxH / bgTex.natH);
+            var drawW = bgTex.natW * coverScale;
+            var drawH = bgTex.natH * coverScale;
+            var bgGeom = {
+              vw: vw,
+              vh: vh,
+              drawW: drawW,
+              drawH: drawH,
+              drawX: -32 + (bgBoxW - drawW) * 0.5,
+              drawY: -32 + (bgBoxH - drawH) * 0.5
+            };
+
+            var gl = st.gl;
+            gl.useProgram(st.prog);
+            gl.bindVertexArray(st.vao);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, bgTex.tex);
+
+            for (var i = 0; i < baseTargets.length; i++) {
+              var t = baseTargets[i];
+              targetSet.add(t.el);
+              var entry = drawnEntries.get(t.el) || createLayerFor(t.el, t.role);
+              entry.role = t.role;
+              if (drawSurfaceWebGL(st, entry, t.rect, t.ow, t.oh, t.meta, snap, bgGeom)) drewAny = true;
+            }
+            drawnEntries.forEach(function (_, el) {
+              if (!targetSet.has(el)) removeLayerFor(el);
+            });
+            activeDrawnCount = drawnEntries.size;
+          }
+        } else {
+          if (drawnEntries.size) teardownDrawnAll();
+          engineMode = 'frost';
+          activeDrawnCount = 0;
+        }
       }
 
       if (!fromScroll) syncTip();
 
-      if (!fromScroll && (drewAny || elasticMoving || performance.now() < wakeUntil)) {
+      if (!fromScroll && (drewAny || performance.now() < wakeUntil)) {
         rafId = requestAnimationFrame(function () { renderFrame(false); });
       }
     } finally {
@@ -1452,7 +1295,7 @@
 
   function wake(durationMs) {
     if (!isSkinActive()) return;
-    var until = performance.now() + (durationMs || 260);
+    var until = performance.now() + (durationMs || 220);
     if (until > wakeUntil) wakeUntil = until;
     if (!rafId) rafId = requestAnimationFrame(function () { renderFrame(false); });
   }
@@ -1462,7 +1305,7 @@
     isTornDown = true;
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     wakeUntil = 0;
-    clearElasticsAll();
+    if (resizeObs) resizeObs.disconnect();
     teardownDrawnAll();
     clearSvgAll();
     applyRootVars();
@@ -1556,12 +1399,12 @@
     var msg = 'v' + VERSION + ' · ';
     if (!state.on) {
       msg += '光学折射已关闭，当前为纯 CSS 磨砂玻璃。';
+    } else if (engineMode === 'compositor') {
+      msg += 'GPU 合成器原生折射运行中（共 ' + activeOverlayCount + ' 个玻璃表面，滚动 0ms JS 重绘，原生边界弹性兼容）。';
     } else if (engineMode === 'webgl2') {
-      msg += 'WebGL2 底层 ' + activeDrawnCount + ' 面 + 实景透视浮层 ' + activeOverlayCount + ' 面（静止零重绘）。';
-    } else if (engineMode === 'svg') {
-      msg += '纯色底模式（浮层实景透视折射 ' + activeOverlayCount + ' 面）；开启上方「自定义背景」可激活全界面 WebGL2 光学折射。';
+      msg += 'WebGL2 底层 ' + activeDrawnCount + ' 面 + 实景透视浮层 ' + activeOverlayCount + ' 面。';
     } else {
-      msg += '纯色底磨砂模式；开启上方「自定义背景」可激活全界面 WebGL2 斜面折射与 7 采样色散。';
+      msg += '纯色底磨砂模式（共 ' + activeOverlayCount + ' 个浮层）。';
     }
     if (tip.textContent !== msg) tip.textContent = msg;
   }
@@ -1646,9 +1489,9 @@
       }
       isTornDown = false;
       applyRootVars();
-      ensureBgTexture();
+      if (!svgBackdropOk) ensureBgTexture();
       forceAllDirty();
-      wake(420);
+      wake(320);
     });
     rootObs.observe(document.documentElement, {
       attributes: true,
@@ -1688,46 +1531,17 @@
       bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
 
-    // 滚动热路径：同帧同步重绘（消除多隔一帧 rAF 造成的视觉割裂），零 DOM 重扫
-    window.addEventListener('scroll', function () {
-      if (!isSkinActive()) return;
-      if (performance.now() - lastRenderMs >= 4) renderFrame(true);
-      wake(180);
-    }, { capture: true, passive: true });
-    window.addEventListener('wheel', function (ev) {
-      if (!isSkinActive()) return;
-      if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) && ev.deltaY !== 0) {
-        var pair = resolveElasticPair(ev.target);
-        if (pair) feedElasticDelta(pair.scroller, pair.inner, ev.deltaY, false);
-      }
-      wake(280);
-    }, { capture: true, passive: true });
-    window.addEventListener('touchstart', function (ev) {
-      if (!isSkinActive() || ev.touches.length !== 1) { touchTrack = null; return; }
-      var pair = resolveElasticPair(ev.target);
-      touchTrack = pair ? { scroller: pair.scroller, inner: pair.inner, y: ev.touches[0].clientY } : null;
-    }, { capture: true, passive: true });
-    window.addEventListener('touchmove', function (ev) {
-      if (!isSkinActive()) return;
-      if (touchTrack && ev.touches.length === 1) {
-        var y = ev.touches[0].clientY;
-        var dy = touchTrack.y - y; // 手指下滑 -> dy < 0（顶部越界）
-        touchTrack.y = y;
-        if (dy !== 0) feedElasticDelta(touchTrack.scroller, touchTrack.inner, dy, true);
-      }
-      wake(280);
-    }, { capture: true, passive: true });
-    var releaseTouch = function () {
-      if (!touchTrack) return;
-      var st = elasticStates.get(touchTrack.scroller);
-      if (st) { st.coasting = false; triggerElasticRelease(st); }
-      touchTrack = null;
-    };
-    window.addEventListener('touchend', releaseTouch, { capture: true, passive: true });
-    window.addEventListener('touchcancel', releaseTouch, { capture: true, passive: true });
-    window.addEventListener('resize', function () { if (isSkinActive()) { forceAllDirty(); wake(300); } }, { passive: true });
-    document.addEventListener('transitionstart', function () { if (isSkinActive()) wake(400); }, { capture: true, passive: true });
-    document.addEventListener('animationstart', function () { if (isSkinActive()) wake(420); }, { capture: true, passive: true });
+    // 仅非 Chromium 回退到 WebGL2 时监听 scroll；Chromium 走 GPU 合成器原生折射，滚动期间零 JS 监听
+    if (!svgBackdropOk) {
+      window.addEventListener('scroll', function () {
+        if (!isSkinActive() || engineMode !== 'webgl2') return;
+        if (performance.now() - lastRenderMs >= 4) renderFrame(true);
+        wake(180);
+      }, { capture: true, passive: true });
+    }
+    window.addEventListener('resize', function () { if (isSkinActive()) { forceAllDirty(); wake(260); } }, { passive: true });
+    document.addEventListener('transitionstart', function () { if (isSkinActive()) wake(300); }, { capture: true, passive: true });
+    document.addEventListener('animationstart', function () { if (isSkinActive()) wake(320); }, { capture: true, passive: true });
   }
 
   /* ------------------------------------------------------------------ 注册 */
@@ -1752,7 +1566,7 @@
         id: ID,
         type: 'plugin',
         name: '液态玻璃光学引擎',
-        description: '基于 Glisse WebGL2 单通道着色器的液态玻璃折射、色散与定向高光引擎',
+        description: 'GPU 合成器原生折射、边缘色散与双源高光引擎（滚动零 JS 重绘，非 Chromium 自动回退 WebGL2）',
         author: 'Chao_Lan',
         version: VERSION,
         subpanels: {
@@ -1786,7 +1600,7 @@
         engine: engineMode,
         skinActive: isSkinActive(),
         customBg: hasCustomBg(),
-        applied: activeDrawnCount,
+        applied: engineMode === 'compositor' ? activeOverlayCount : (activeDrawnCount + activeOverlayCount),
         webgl: !webglDisabled
       });
     }
@@ -1797,8 +1611,8 @@
     applyRootVars();
     startObservers();
     if (isSkinActive()) {
-      ensureBgTexture();
-      wake(500);
+      if (!svgBackdropOk) ensureBgTexture();
+      wake(360);
     }
   }
 
