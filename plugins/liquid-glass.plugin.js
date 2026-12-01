@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.5
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.6
  *
  * 架构（基于 Glisse 0kzh/glisse 光学渲染管线重构）：
  *  1. 主引擎（WebGL2 单通道光学着色器）：
@@ -26,7 +26,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.5';
+  var VERSION = '2.0.6';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -886,17 +886,33 @@
   function resolveElasticPair(targetNode) {
     if (!targetNode || !targetNode.closest) return null;
     var scroller = targetNode.closest('#urppp-clean-root .uc-shell, #urppp-settings-panel .urppp-set-body, #urppp-clean-root .uc-modal-bd');
-    if (!scroller) return null;
-    var inner = null;
-    if (scroller.classList.contains('uc-shell')) {
-      inner = scroller.querySelector('.uc-shell-inner');
-    } else if (scroller.classList.contains('urppp-set-body')) {
-      inner = scroller.querySelector('.urppp-set-pane.ac');
-    } else if (scroller.classList.contains('uc-modal-bd')) {
-      inner = scroller.firstElementChild;
+    if (scroller) {
+      var inner = null;
+      if (scroller.classList.contains('uc-shell')) {
+        inner = scroller.querySelector('.uc-shell-inner');
+      } else if (scroller.classList.contains('urppp-set-body')) {
+        inner = scroller.querySelector('.urppp-set-pane.ac');
+      } else if (scroller.classList.contains('uc-modal-bd')) {
+        inner = scroller.firstElementChild;
+      }
+      if (!inner || inner.nodeType !== 1) return null;
+      return { scroller: scroller, inner: inner };
     }
-    if (!inner || inner.nodeType !== 1) return null;
-    return { scroller: scroller, inner: inner };
+    // 首页 / 常规教务页面：顶栏与侧栏固定不动，仅对 .main-content 施加同帧弹性拉长
+    if (isCleanModeOpen()) return null;
+    if (targetNode.closest('#navbar, #sidebar, #urppp-settings-panel, #urppp-cal-modal, .modal')) return null;
+    if (document.querySelector('#urppp-settings-panel.open, #urppp-cal-modal.open, .modal.in, .modal.show')) return null;
+    // 若落在页面内部可独立滚动容器内（如 FullCalendar .fc-scroller），不抢占外层弹性
+    for (var p = targetNode; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.scrollHeight > p.clientHeight + 2) {
+        var ov = getComputedStyle(p).overflowY;
+        if (ov === 'auto' || ov === 'scroll') return null;
+      }
+    }
+    var docScroller = document.scrollingElement || document.documentElement;
+    var mainInner = document.querySelector('#main-container > .main-content') || document.getElementById('page-content-template');
+    if (!docScroller || !mainInner) return null;
+    return { scroller: docScroller, inner: mainInner };
   }
 
   function getElasticState(scroller, inner) {
@@ -1024,7 +1040,9 @@
 
   function feedElasticDelta(scroller, inner, deltaY, isTouch) {
     if (!isSkinActive() || reducedMotion()) return;
-    var maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    var isDoc = scroller === document.documentElement || scroller === document.body;
+    var viewH = isDoc ? window.innerHeight : scroller.clientHeight;
+    var maxScroll = Math.max(0, scroller.scrollHeight - viewH);
     var atTop = scroller.scrollTop <= 0.5;
     var atBottom = scroller.scrollTop >= maxScroll - 1.5;
 
