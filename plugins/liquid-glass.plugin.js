@@ -24,7 +24,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.14";
+  var VERSION = "1.0.15";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
@@ -239,7 +239,9 @@
   /* -------------------------------------------------------------- 目标 */
   // 顺序即优先级：同屏达到上限时保前面的
   var GROUPS = [
+    '#sidebar',
     '#urppp-clean-root .uc-modal.open',
+    '.uc-modal.open',
     '#urppp-cal-modal.open .cal-dialog',
     '.cal-dialog',
     '#urppp-clean-root .uc-card',
