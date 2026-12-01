@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.10
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.11
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
  *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
@@ -17,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.10';
+  var VERSION = '2.0.11';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -1323,6 +1323,9 @@
   function injectPluginStyles() {
     if (document.getElementById(STYLE_ID)) return;
     var css = [
+      '#' + SEC_ID + ' .urppp-lg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}',
+      '#' + SEC_ID + ' .urppp-lg-head h3{margin:0!important}',
+      '#' + SEC_ID + ' .urppp-lg-ver{font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--text-muted,#8E8E93)}',
       '#' + SEC_ID + ' .urppp-lg-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}',
       '#' + SEC_ID + ' .urppp-lg-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--border,rgba(0,0,0,.1));background:var(--lg-within,rgba(0,0,0,.05));color:var(--text,#1D1D1F);font-size:12.5px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s,color .15s}',
       '#' + SEC_ID + ' .urppp-lg-toggle:hover{background:var(--lg-within-hover,rgba(0,0,0,.09))}',
@@ -1332,10 +1335,10 @@
       '#' + SEC_ID + ' .urppp-lg-preset{padding:5px 10px;border-radius:999px;border:1px solid var(--border,rgba(0,0,0,.1));background:transparent;color:var(--text-secondary,#6E6E73);font-size:11.5px;font-weight:500;cursor:pointer;transition:background .15s,color .15s,border-color .15s}',
       '#' + SEC_ID + ' .urppp-lg-preset:hover{background:var(--lg-within,rgba(0,0,0,.05));color:var(--text,#1D1D1F)}',
       '#' + SEC_ID + ' .urppp-lg-sliders{display:grid;gap:8px}',
-      '#' + SEC_ID + ' .urppp-lg-row{display:grid;grid-template-columns:86px 1fr 44px;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary,#6E6E73)}',
-      '#' + SEC_ID + ' .urppp-lg-row input[type="range"]{width:100%;margin:0;accent-color:var(--primary,#0071E3);cursor:pointer}',
+      '#' + SEC_ID + ' .urppp-lg-row{display:grid;grid-template-columns:86px 1fr 44px;align-items:center;gap:8px;margin:0;font-size:12px;color:var(--text-secondary,#6E6E73)}',
+      '#' + SEC_ID + ' .urppp-lg-row input[type="range"]{width:100%;margin:0;cursor:pointer}',
       '#' + SEC_ID + ' .urppp-lg-val{text-align:right;font-variant-numeric:tabular-nums;color:var(--text,#1D1D1F);font-size:11.5px;font-weight:600}',
-      '#' + SEC_ID + ' .urppp-lg-tip{margin:10px 0 0;font-size:11.5px;line-height:1.45;color:var(--text-muted,#8E8E93)}'
+      '#' + SEC_ID + ' .urppp-lg-tip{margin:10px 0 0;font-size:11.5px;line-height:1.5;color:var(--text-muted,#8E8E93)}'
     ].join('\n');
     if (host && typeof host.addStyle === 'function') {
       try { host.addStyle(css); return; } catch (e) { /* fallback */ }
@@ -1344,6 +1347,15 @@
     st.id = STYLE_ID;
     st.textContent = css;
     (document.head || document.documentElement).appendChild(st);
+  }
+
+  function setRangeFill(input) {
+    if (!input) return;
+    var min = Number(input.min || 0);
+    var max = Number(input.max || 100);
+    var val = Number(input.value || 0);
+    var pct = max > min ? clamp(((val - min) / (max - min)) * 100, 0, 100) : 0;
+    input.style.setProperty('--urppp-range-pct', pct.toFixed(1) + '%');
   }
 
   function removeSection() {
@@ -1366,7 +1378,7 @@
     sec.id = SEC_ID;
     sec.className = 'urppp-set-sec';
     sec.innerHTML =
-      '<h3>液态玻璃光学引擎</h3>' +
+      '<div class="urppp-lg-head"><h3>液态玻璃光学引擎</h3><span class="urppp-lg-ver">v' + VERSION + '</span></div>' +
       '<div class="urppp-lg-grid">' +
         '<button type="button" class="urppp-lg-toggle" data-lg-toggle="on"><span>光学折射</span><em>开</em></button>' +
         '<button type="button" class="urppp-lg-toggle" data-lg-toggle="clear"><span>晶透不染色</span><em>关</em></button>' +
@@ -1402,15 +1414,11 @@
   function syncTip() {
     var tip = document.getElementById('urppp-lg-tip');
     if (!tip) return;
-    var msg = 'v' + VERSION + ' · ';
+    var msg = '';
     if (!state.on) {
-      msg += '光学折射已关闭，当前为纯 CSS 磨砂玻璃。';
-    } else if (engineMode === 'compositor') {
-      msg += 'GPU 合成器原生折射运行中（共 ' + activeOverlayCount + ' 个玻璃表面，滚动 0ms JS 重绘，原生边界弹性兼容）。';
-    } else if (engineMode === 'webgl2') {
-      msg += 'WebGL2 底层 ' + activeDrawnCount + ' 面 + 实景透视浮层 ' + activeOverlayCount + ' 面。';
+      msg = '提示：当前已关闭光学折射并改用轻磨砂，滑动更省资源；重新开启「光学折射」可恢复边缘弯折与高光。';
     } else {
-      msg += '纯色底磨砂模式（共 ' + activeOverlayCount + ' 个浮层）。';
+      msg = '提示：开启光学折射会增加图形渲染负担。若滑动感觉掉帧，可调低「折射弯折」或「光谱色散」，或关闭「光学折射」改善流畅度；调低「弹窗/设置模糊」可让底层卡片更清晰。';
     }
     if (tip.textContent !== msg) tip.textContent = msg;
   }
@@ -1429,6 +1437,7 @@
     sec.querySelectorAll('[data-lg-range]').forEach(function (input) {
       var k = input.getAttribute('data-lg-range');
       input.value = String(state[k]);
+      setRangeFill(input);
       var valEl = sec.querySelector('[data-lg-val="' + k + '"]');
       if (valEl) valEl.textContent = formatVal(k, state[k]);
     });
@@ -1477,6 +1486,7 @@
     if (!input || !input.matches || !input.matches('#' + SEC_ID + ' [data-lg-range]')) return;
     var k = input.getAttribute('data-lg-range');
     state[k] = Number(input.value);
+    setRangeFill(input);
     var valEl = document.querySelector('#' + SEC_ID + ' [data-lg-val="' + k + '"]');
     if (valEl) valEl.textContent = formatVal(k, state[k]);
     applyRootVars();
