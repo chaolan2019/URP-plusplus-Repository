@@ -24,13 +24,13 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.2";
+  var VERSION = "1.0.3";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
   var MAX_TARGETS = lowEnd ? 4 : 7;
-  var MAX_AREA = 620000;            // 单个元素最大面积（CSS px²）
-  var REFRACT_AREA = 320000;        // 超过这个面积只保留模糊，不再叠加位移（折射在大面积上看不出）
+  var MAX_AREA = 1200000;           // 单个元素最大面积（CSS px²）
+  var BIG_AREA = 320000;            // 超过这个面积用更低的位移图分辨率
   var MIN_GAP = 700;                // 两次 refresh 的最小间隔
 
   var host = (typeof window.__urpppPlugin === 'object' && window.__urpppPlugin) || null;
@@ -59,7 +59,8 @@
     on: bool('on', true),
     auto: bool('auto', true),
     strength: num('strength', 60),
-    blur: num('blur', 8)
+    blur: num('blur', 8),
+    clear: bool('clear', false)
   };
 
   /* ---------------------------------------------------------- 能力检测 */
@@ -84,8 +85,9 @@
   }
 
   function buildMap(w, h, opts) {
-    var mw = Math.max(16, Math.round(w * RES));
-    var mh = Math.max(16, Math.round(h * RES));
+    var res = opts.res || RES;
+    var mw = Math.max(16, Math.round(w * res));
+    var mh = Math.max(16, Math.round(h * res));
     var sx = w / mw;
     var cx = mw / 2, cy = mh / 2;
     var circle = !!opts.circle;
@@ -167,12 +169,13 @@
     if (node && node.parentNode) node.parentNode.removeChild(node);
   }
 
-  function installFilter(el, w, h, radius) {
+  function installFilter(el, w, h, radius, res) {
     var circle = radius >= Math.min(w, h) / 2 - 2;
     var k = Math.min(0.62, (state.strength / 100) * 0.62);
     var map = buildMap(w, h, {
       radius: radius,
       circle: circle,
+      res: res,
       bevel: 26,
       k: k,
       dmax: (state.strength / 100) * 34
@@ -231,12 +234,18 @@
   }
 
   /* -------------------------------------------------------------- 目标 */
+  // 顺序即优先级：同屏达到上限时保前面的
   var GROUPS = [
+    '#urppp-clean-root .uc-modal.open',
     '#urppp-clean-root .uc-card',
-    '#urppp-clean-root .uc-top',
     '#urppp-settings-panel.open',
+    '#urppp-clean-root .uc-top',
+    '.modal-content',
+    '.widget-box',
     '.urppp-card',
-    '.urppp-stat-card'
+    '.urppp-stat-card',
+    '.panel',
+    '.infobox'
   ];
 
   function measure(el) {
@@ -263,7 +272,7 @@
         if (r) {
           var w = Math.round(r.width);
           var h = Math.round(r.height);
-          out.push({ el: el, w: w, h: h, refract: w * h <= REFRACT_AREA });
+          out.push({ el: el, w: w, h: h, big: w * h > BIG_AREA });
         }
       }
     }
@@ -275,8 +284,6 @@
 
   function apply(item) {
     var el = item.el;
-    // 大面积元素只保留主题自身的模糊：位移图在这个尺度上看不出弯折，纯属浪费
-    if (!item.refract) { release(el); return; }
     var radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
     release(el);
     if (!saved.has(el)) {
@@ -286,7 +293,7 @@
         priority: el.style.getPropertyPriority('backdrop-filter')
       });
     }
-    var id = installFilter(el, item.w, item.h, radius);
+    var id = installFilter(el, item.w, item.h, radius, item.big ? 0.28 : RES);
     // 弹窗的模糊压小一点，否则折射被糊掉
     var blurPx = el.classList.contains('uc-modal') ? Math.min(state.blur, 4) : state.blur;
     var chain = 'url(#' + id + ') blur(' + blurPx + 'px) saturate(1.3) brightness(1.02)';
@@ -415,14 +422,40 @@
   var SEC_ID = 'urppp-lg-sec';
   var ROWS = [
     { key: 'on', type: 'toggle', label: '边缘折射' },
-    { key: 'auto', type: 'toggle', label: '仅在液态玻璃主题下生效' },
+    { key: 'clear', type: 'toggle', label: '透明（不染色）' },
+    { key: 'auto', type: 'toggle', label: '仅在本主题下生效' },
     { key: 'strength', type: 'range', label: '强度', min: 0, max: 100, step: 1 },
     { key: 'blur', type: 'range', label: '模糊', min: 0, max: 20, step: 1 }
   ];
 
+  /* 分区样式自己带，不依赖主题：换到别的主题、或主题没写这段 CSS 时，
+     布局也不会散（按钮压字、滑块重叠）。 */
+  var SEC_CSS = [
+    '#urppp-lg-sec{display:grid;gap:2px}',
+    '#urppp-lg-sec .urppp-lg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;font-size:12.5px;color:var(--text-secondary,#555)}',
+    '#urppp-lg-sec .urppp-lg-row>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#urppp-lg-sec .urppp-lg-toggle{flex:0 0 auto;min-width:62px;height:26px;padding:0 10px;border-radius:8px;',
+    'border:1px solid var(--border,#ddd);background:var(--input-bg,rgba(128,128,128,.12));color:var(--text,#111);',
+    'font:inherit;font-size:12px;line-height:1;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease}',
+    '#urppp-lg-sec .urppp-lg-toggle:hover{border-color:var(--primary,#2b231e)}',
+    '#urppp-lg-sec .urppp-lg-toggle.ac{background:var(--primary,#2b231e);border-color:transparent;color:#fff}',
+    '#urppp-lg-sec .urppp-lg-slider{display:grid;grid-template-columns:46px 1fr;align-items:center;gap:10px;padding:6px 0;font-size:12.5px;color:var(--text-secondary,#555)}',
+    '#urppp-lg-sec .urppp-lg-slider input[type=range]{width:100%;height:16px;accent-color:var(--primary,#2b231e)}',
+    '#urppp-lg-sec .urppp-lg-tip{margin:8px 0 0;font-size:11.5px;line-height:1.5;color:var(--text-muted,#888)}'
+  ].join('\n');
+
+  function injectStyle() {
+    if (document.getElementById('urppp-lg-style')) return;
+    var st = document.createElement('style');
+    st.id = 'urppp-lg-style';
+    st.textContent = SEC_CSS;
+    (document.head || document.documentElement).appendChild(st);
+  }
+
   function ensureSection() {
     var panel = document.getElementById('urppp-settings-panel');
     if (!panel) return null;
+    injectStyle();
     if (panel.querySelector('#' + SEC_ID)) return panel.querySelector('#' + SEC_ID);
 
     var host0 = panel.querySelector('.urppp-set-pane[data-pane="theme"]') || panel.querySelector('.urppp-set-body') || panel;
@@ -432,7 +465,7 @@
     sec.innerHTML = ROWS.map(function (row) {
       if (row.type === 'toggle') {
         return '<div class="urppp-lg-row"><span>' + row.label + '</span>' +
-          '<button type="button" class="urppp-set-btn ghost urppp-lg-toggle" data-lg-k="' + row.key + '"></button></div>';
+          '<button type="button" class="urppp-lg-toggle" data-lg-k="' + row.key + '"></button></div>';
       }
       return '<label class="urppp-lg-slider">' + row.label +
         '<input type="range" min="' + row.min + '" max="' + row.max + '" step="' + row.step +
@@ -441,6 +474,10 @@
     host0.appendChild(sec);
     sync();
     return sec;
+  }
+
+  function applyClear() {
+    try { document.documentElement.classList.toggle('urppp-lg-clear', !!state.clear); } catch (e) { /* ignore */ }
   }
 
   function sync() {
@@ -469,6 +506,7 @@
     var key = btn.getAttribute('data-lg-k');
     state[key] = !state[key];
     kv.set(key, state[key]);
+    if (key === 'clear') applyClear();
     sync();
     schedule(0, true);
   }, true);
@@ -529,6 +567,7 @@
 
   /* ------------------------------------------------------------ 启动 */
   function boot() {
+    applyClear();
     startObserve();
     schedule(120);
     // 设置面板是懒创建的：出现后再补分区，并用观察器兜住重渲染

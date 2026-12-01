@@ -20,7 +20,10 @@ html[data-urppp-skin="liquid-glass"]{
   --radius:20px!important;
   --radius-sm:12px!important;
   --bg:#EDE8E2!important;
-  --surface:rgba(255,255,255,.52)!important;
+  --surface:rgba(255,255,255,.50)!important;
+  /* 主脚本的 .page-content .widget-box 规则权重高于主题，卡片底色实际取的是 --surface。
+     所以颜色必须染在这里，否则卡片永远是白的、种子色改了也看不出来。 */
+  --surface:color-mix(in srgb,var(--primary) 12%,rgba(255,255,255,.50))!important;
   --input-bg:rgba(255,255,255,.40)!important;
   --text:#1F1915!important;
   --text-secondary:#4C4038!important;
@@ -44,15 +47,15 @@ html[data-urppp-skin="liquid-glass"]{
   --lg-tint-soft:color-mix(in srgb,var(--primary) 12%,rgba(255,255,255,.30));
   --lg-tint-strong:rgba(255,255,255,.72);
   --lg-tint-strong:color-mix(in srgb,var(--primary) 6%,rgba(255,255,255,.72));
-  /* 弹窗内容要能读，所以底比卡片更实 */
-  --lg-tint-modal:rgba(255,255,255,.80);
-  --lg-tint-modal:color-mix(in srgb,var(--primary) 4%,rgba(255,255,255,.80));
+  /* 弹窗同样是玻璃，只是模糊更浅 */
+  --lg-tint-modal:rgba(255,255,255,.40);
+  --lg-tint-modal:color-mix(in srgb,var(--primary) 10%,rgba(255,255,255,.40));
   --lg-rim:rgba(255,255,255,.78);
   /* 内容区遮罩：正文直接压在照片上会看不清，这层保证可读又不挡死 */
   --lg-scrim:rgba(252,249,245,.60);
   --lg-scrim:color-mix(in srgb,var(--primary) 4%,rgba(252,249,245,.60));
   --lg-blur:10px;
-  --lg-blur-modal:6px;   /* 弹窗模糊更小，折射更明显 */
+  --lg-blur-modal:3px;   /* 弹窗模糊更浅，折射更明显 */
   --lg-sat:1.55;
   --lg-bright:1.02;
   --lg-refract:68;   /* 0-100，插件读取后作为强度初值 */
@@ -62,7 +65,8 @@ html[data-urppp-skin="liquid-glass"]{
 html[data-urppp-skin="liquid-glass"].urppp-theme-dark,
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
   --bg:#15171C!important;
-  --surface:rgba(30,34,42,.46)!important;
+  --surface:rgba(30,34,42,.50)!important;
+  --surface:color-mix(in srgb,var(--primary) 14%,rgba(28,32,40,.50))!important;
   --input-bg:rgba(255,255,255,.08)!important;
   --text:#F3EEE8!important;
   --text-secondary:rgba(243,238,232,.70)!important;
@@ -84,12 +88,28 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
   --lg-tint-soft:color-mix(in srgb,var(--primary) 10%,rgba(255,255,255,.04));
   --lg-tint-strong:rgba(255,255,255,.14);
   --lg-tint-strong:color-mix(in srgb,var(--primary) 12%,rgba(255,255,255,.06));
-  --lg-tint-modal:rgba(24,27,34,.86);
-  --lg-tint-modal:color-mix(in srgb,var(--primary) 10%,rgba(24,27,34,.86));
+  --lg-tint-modal:rgba(24,27,34,.44);
+  --lg-tint-modal:color-mix(in srgb,var(--primary) 12%,rgba(24,27,34,.44));
   --lg-rim:rgba(255,255,255,.20);
   --lg-scrim:rgba(20,23,30,.58);
   --lg-scrim:color-mix(in srgb,var(--primary) 8%,rgba(20,23,30,.58));
   --lg-bright:1.16;
+}
+
+/* 透明模式：去掉染色的底色，只留边缘折射与描边。插件设置里的「透明」开关会挂这个类。 */
+html[data-urppp-skin="liquid-glass"].urppp-lg-clear{
+  --lg-tint:rgba(255,255,255,.04);
+  --lg-tint-soft:rgba(255,255,255,.02);
+  --lg-tint-strong:rgba(255,255,255,.10);
+  --lg-tint-modal:rgba(255,255,255,.06);
+  --surface:color-mix(in srgb,var(--primary) 2%,rgba(255,255,255,.05))!important;
+}
+html.urppp-theme-dark[data-urppp-skin="liquid-glass"].urppp-lg-clear{
+  --lg-tint:rgba(255,255,255,.03);
+  --lg-tint-soft:rgba(255,255,255,.015);
+  --lg-tint-strong:rgba(255,255,255,.07);
+  --lg-tint-modal:rgba(0,0,0,.10);
+  --surface:color-mix(in srgb,var(--primary) 2%,rgba(10,12,16,.10))!important;
 }
 
 /* ---------- 2. 页面骨架 ---------- */
