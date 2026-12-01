@@ -748,3 +748,56 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .table>thead>tr>th{backgro
   html[data-urppp-skin="liquid-glass"] #urppp-settings-panel{animation:none!important;}
   html[data-urppp-skin="liquid-glass"] .btn:hover{transform:none!important;}
 }
+
+/* ---------- 15. 覆盖层：设置面板与弹窗不参与"界面模糊" ----------
+   这两处是整块覆盖在页面上的，挂全尺寸 backdrop-filter 时滚动会每帧重采样，
+   也是弹窗观感发糊的原因。它们用近实底 + 低模糊，把"液态"留给卡片。 */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel{
+  background:var(--lg-panel)!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-subpanel,
+html[data-urppp-skin="liquid-glass"] #urpppp-subpanel{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal.open,
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog,
+html[data-urppp-skin="liquid-glass"] .modal-content{
+  background:var(--lg-tint-modal)!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat))!important;
+  backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat))!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-overlay,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-mask,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-mask{
+  -webkit-backdrop-filter:blur(2px)!important;
+  backdrop-filter:blur(2px)!important;
+}
+/* 纯文字标签不要底色框：清爽模式里「已修读课程门数」这类描述，
+   以及课程详情里的属性标签，都只是文字，加框反而喧宾夺主。 */
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-attr-pill,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-chip,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric em,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-fields span{
+  background:transparent!important;
+  border:0!important;
+  border-radius:0!important;
+  padding:1px 0!important;
+}
+/* 清爽模式里所有「卡片级」容器都上玻璃：主题这一层只是底色 + 模糊，成本低，
+   跟插件的位移折射（限量）分开。漏一个就会出现「有的卡片是玻璃、有的不是」。 */
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-profile,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-bd > div,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-sa-chart-card,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-grid > *{
+  background:var(--lg-tint)!important;
+  border:1px solid var(--lg-rim)!important;
+  border-radius:16px!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+}

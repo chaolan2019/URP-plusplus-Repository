@@ -24,7 +24,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.15";
+  var VERSION = "1.0.16";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
@@ -59,7 +59,8 @@
     on: bool('on', true),
     auto: bool('auto', true),
     strength: num('strength', 60),
-    blur: num('blur', 4),
+    blur: num('blur', 4),        // 折射链里的模糊（只作用于挂了位移的元素）
+    uiBlur: num('uiBlur', 10),   // 界面本身磨砂程度，写进 --lg-blur
     clear: bool('clear', false)
   };
 
@@ -554,7 +555,8 @@
     { key: 'clear', type: 'toggle', label: '透明（不染色）' },
     { key: 'auto', type: 'toggle', label: '仅在本主题下生效' },
     { key: 'strength', type: 'range', label: '强度', min: 0, max: 100, step: 1 },
-    { key: 'blur', type: 'range', label: '模糊', min: 0, max: 20, step: 1 }
+    { key: 'blur', type: 'range', label: '折射模糊', min: 0, max: 12, step: 1 },
+    { key: 'uiBlur', type: 'range', label: '界面模糊', min: 0, max: 24, step: 1 }
   ];
 
   /* 分区样式自己带，不依赖主题：换到别的主题、或主题没写这段 CSS 时，
@@ -605,6 +607,14 @@
     return sec;
   }
 
+  function applyUiBlur() {
+    try {
+      var root = document.documentElement;
+      root.style.setProperty('--lg-blur', state.uiBlur + 'px');
+      root.style.setProperty('--lg-blur-modal', Math.min(state.uiBlur, 4) + 'px');
+    } catch (e) { /* ignore */ }
+  }
+
   function applyClear() {
     try { document.documentElement.classList.toggle('urppp-lg-clear', !!state.clear); } catch (e) { /* ignore */ }
   }
@@ -636,6 +646,7 @@
     state[key] = !state[key];
     kv.set(key, state[key]);
     if (key === 'clear') applyClear();
+    if (key === 'uiBlur') applyUiBlur();
     sync();
     schedule(0, true);
   }, true);
@@ -646,6 +657,7 @@
     var key = input.getAttribute('data-lg-k');
     state[key] = Number(input.value);
     kv.set(key, state[key]);
+    if (key === 'uiBlur') { applyUiBlur(); sync(); return; }
     sync();
     schedule(220, true);
   }, true);
@@ -697,6 +709,7 @@
   /* ------------------------------------------------------------ 启动 */
   function boot() {
     applyClear();
+    applyUiBlur();
     startObserve();
     schedule(120);
     // 设置面板是懒创建的：出现后再补分区，并用观察器兜住重渲染
