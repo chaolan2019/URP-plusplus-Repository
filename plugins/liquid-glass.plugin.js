@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.9
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.10
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
  *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
@@ -17,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.9';
+  var VERSION = '2.0.10';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -504,9 +504,12 @@
   }
 
   // 像素对齐 RG 位移贴图（A=255 避免 Chromium 预乘偏移，中心 R=G=B=128 零偏移，边缘精确 Apple 斜面曲率）
-  function buildDisplacementMap(w, h, radius, depth, bend) {
-    var cols = clamp(Math.round(w * 0.5), 48, 360);
-    var rows = clamp(Math.round(h * 0.5), 48, 360);
+  // 收紧卡片贴图分辨率（<=144px）与最大 scale（<=44px），将 Skia 离屏回读边界与纹理带宽压低 5 倍以上
+  function buildDisplacementMap(w, h, radius, depth, bend, isOverlay) {
+    var ratio = isOverlay ? 0.32 : 0.22;
+    var maxSide = isOverlay ? 240 : 144;
+    var cols = clamp(Math.round(w * ratio), 36, maxSide);
+    var rows = clamp(Math.round(h * ratio), 36, maxSide);
     var hw = w / 2, hh = h / 2;
     var r = clamp(radius, 0, Math.min(hw, hh));
     var turn = Math.min(Math.max(r, depth), Math.min(hw, hh));
@@ -515,7 +518,8 @@
     var ctx = c.getContext('2d');
     var img = ctx.createImageData(cols, rows);
     var d = img.data;
-    var maxPull = Math.max(1, Math.abs(bend) * depth);
+    var capPull = isOverlay ? 26 : 22;
+    var maxPull = clamp(Math.abs(bend) * depth * (isOverlay ? 0.68 : 0.62), 6, capPull);
 
     for (var row = 0; row < rows; row++) {
       var py = ((row + 0.5) / rows) * h - hh;
@@ -552,18 +556,20 @@
     return { href: c.toDataURL(), scale: maxPull * 2 };
   }
 
-  function getSvgFilterId(w, h, radius, bend, dispersion) {
-    // 浮层用精确向上取偶数的 userSpaceOnUse 像素尺寸，避免 100% 在 0x0 svg 中退化及边缘裁切
+  function getSvgFilterId(w, h, radius, bend, dispersion, isOverlay) {
+    // 浮层与卡片用向上取偶数的 userSpaceOnUse 像素尺寸，避免 100% 在 0x0 svg 中退化及边缘裁切
     var qw = Math.max(24, Math.ceil(w / 2) * 2);
     var qh = Math.max(24, Math.ceil(h / 2) * 2);
     var qr = Math.round(radius / 2) * 2;
     var qb = Math.round(bend * 10);
     var qd = Math.round((dispersion || 0) * 10);
-    var key = qw + 'x' + qh + '_' + qr + '_' + qb + '_' + qd;
+    var key = (isOverlay ? 'O_' : 'C_') + qw + 'x' + qh + '_' + qr + '_' + qb + '_' + qd;
     if (svgFilterCache.has(key)) return svgFilterCache.get(key);
 
-    var depth = clamp(Math.min(qw, qh) * 0.12, 12, 30);
-    var map = buildDisplacementMap(qw, qh, qr, depth, bend);
+    var depth = isOverlay
+      ? clamp(Math.min(qw, qh) * 0.11, 12, 24)
+      : clamp(Math.min(qw, qh) * 0.09, 10, 20);
+    var map = buildDisplacementMap(qw, qh, qr, depth, bend, isOverlay);
     var ns = 'http://www.w3.org/2000/svg';
     var fid = 'urppp-lg-f' + (++svgSeq);
     var f = document.createElementNS(ns, 'filter');
@@ -1137,7 +1143,7 @@
       var nativeRim = snap.dark ? state.rim * 0.65 : state.rim;
       if (state.clear) nativeRim = Math.min(1, nativeRim * 1.25);
       var satStr = snap.sat.toFixed(2);
-      var gainStr = snap.gain.toFixed(2);
+      var gainSuffix = Math.abs(snap.gain - 1) >= 0.05 ? (' brightness(' + snap.gain.toFixed(2) + ')') : '';
       var drewAny = false;
 
       // 主引擎（Chromium）：全量 GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射 + 透明双源高光边
@@ -1162,14 +1168,14 @@
 
           if (!isFlush && state.bend > 0.05) {
             var useDisp = (isOv || state.uiBlur <= 4) && state.dispersion > 0.05;
-            var fid = getSvgFilterId(item.ow, item.oh, radius, state.bend, useDisp ? state.dispersion : 0);
+            var fid = getSvgFilterId(item.ow, item.oh, radius, state.bend, useDisp ? state.dispersion : 0, isOv);
             if (useDisp || blurPx <= 4) {
-              filterVal = 'url(#' + fid + ') blur(' + blurPx + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
+              filterVal = 'url(#' + fid + ') blur(' + blurPx + 'px) saturate(' + satStr + ')' + gainSuffix;
             } else {
-              filterVal = 'blur(' + blurPx + 'px) url(#' + fid + ') saturate(' + satStr + ') brightness(' + gainStr + ')';
+              filterVal = 'blur(' + blurPx + 'px) url(#' + fid + ') saturate(' + satStr + ')' + gainSuffix;
             }
           } else {
-            filterVal = 'blur(' + blurPx + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
+            filterVal = 'blur(' + blurPx + 'px) saturate(' + satStr + ')' + gainSuffix;
           }
 
           if (svgApplied.get(item.el) !== filterVal) {
@@ -1216,7 +1222,7 @@
           if (drawnEntries.has(o.el)) removeLayerFor(o.el);
 
           var oRadius = clamp(o.meta.rawRadius, 0, Math.min(o.ow, o.oh) * 0.5);
-          var fbFilter = 'blur(' + state.modalBlur + 'px) saturate(' + satStr + ') brightness(' + gainStr + ')';
+          var fbFilter = 'blur(' + state.modalBlur + 'px) saturate(' + satStr + ')' + gainSuffix;
           if (svgApplied.get(o.el) !== fbFilter) {
             o.el.style.setProperty('backdrop-filter', fbFilter, 'important');
             o.el.style.setProperty('-webkit-backdrop-filter', fbFilter, 'important');

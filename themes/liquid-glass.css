@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.0.9
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.10
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
  * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
@@ -30,6 +30,7 @@ html[data-urppp-skin="liquid-glass"]{
   --primary:var(--urppp-accent,#0071E3)!important;
   --primary-hover:var(--urppp-accent-hover,#0077ED)!important;
   --primary-foreground:#FFFFFF!important;
+  --urppp-action-color:#FFFFFF!important;
   --ring:var(--urppp-accent-ring,rgba(0,113,227,.22))!important;
   --success:#34C759!important;
   --danger:#FF3B30!important;
@@ -456,7 +457,6 @@ html[data-urppp-skin="liquid-glass"] a.btn:not(.urppp-skin-apply),
 html[data-urppp-skin="liquid-glass"] button.btn:not(.urppp-skin-apply),
 html[data-urppp-skin="liquid-glass"] #urppp-root .ubtn,
 html[data-urppp-skin="liquid-glass"] #urppp-root .ut button,
-html[data-urppp-skin="liquid-glass"] #urppp-nav-clean,
 html[data-urppp-skin="liquid-glass"] #urppp-nav-cal,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn{
@@ -468,12 +468,14 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn{
   transition:background .16s ease,border-color .16s ease,transform .16s ease!important;
 }
 html[data-urppp-skin="liquid-glass"] .btn:not(.urppp-skin-apply):hover,
-html[data-urppp-skin="liquid-glass"] #urppp-nav-clean:hover,
 html[data-urppp-skin="liquid-glass"] #urppp-nav-cal:hover,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn:hover,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn:hover{
   background:var(--lg-within-hover)!important;
 }
+html[data-urppp-skin="liquid-glass"] body #navbar #urppp-nav-clean,
+html[data-urppp-skin="liquid-glass"] body #urppp-nav-theme #urppp-nav-clean,
+html[data-urppp-skin="liquid-glass"] #urppp-nav-clean,
 html[data-urppp-skin="liquid-glass"] .btn-primary:not(.btn-app),
 html[data-urppp-skin="liquid-glass"] .btn-info:not(.btn-app),
 html[data-urppp-skin="liquid-glass"] #urppp-root .ubtn,
@@ -484,11 +486,18 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn:not(.g
   color:#FFFFFF!important;
   box-shadow:0 6px 16px -8px color-mix(in srgb,var(--primary) 70%,transparent)!important;
 }
+html[data-urppp-skin="liquid-glass"] body #navbar #urppp-nav-clean:hover,
+html[data-urppp-skin="liquid-glass"] body #urppp-nav-theme #urppp-nav-clean:hover,
+html[data-urppp-skin="liquid-glass"] #urppp-nav-clean:hover,
 html[data-urppp-skin="liquid-glass"] .btn-primary:not(.btn-app):hover,
 html[data-urppp-skin="liquid-glass"] .btn-info:not(.btn-app):hover,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn.primary:hover,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn:not(.ghost):hover{
   background:var(--primary-hover)!important;
+  color:#FFFFFF!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-nav-clean span,
+html[data-urppp-skin="liquid-glass"] #urppp-nav-clean svg{
   color:#FFFFFF!important;
 }
 html[data-urppp-skin="liquid-glass"] .btn-danger:not(.btn-app){
