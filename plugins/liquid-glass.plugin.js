@@ -24,12 +24,13 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '1.0.1';
+  var VERSION = "1.0.2";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
-  var RES = lowEnd ? 0.34 : 0.45;   // 位移图相对元素的分辨率
-  var MAX_TARGETS = lowEnd ? 6 : 10;
+  var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
+  var MAX_TARGETS = lowEnd ? 4 : 7;
   var MAX_AREA = 620000;            // 单个元素最大面积（CSS px²）
+  var REFRACT_AREA = 320000;        // 超过这个面积只保留模糊，不再叠加位移（折射在大面积上看不出）
   var MIN_GAP = 700;                // 两次 refresh 的最小间隔
 
   var host = (typeof window.__urpppPlugin === 'object' && window.__urpppPlugin) || null;
@@ -259,7 +260,11 @@
         if (seen.has(el)) continue;
         seen.add(el);
         var r = measure(el);
-        if (r) out.push({ el: el, w: Math.round(r.width), h: Math.round(r.height) });
+        if (r) {
+          var w = Math.round(r.width);
+          var h = Math.round(r.height);
+          out.push({ el: el, w: w, h: h, refract: w * h <= REFRACT_AREA });
+        }
       }
     }
     return out;
@@ -270,6 +275,8 @@
 
   function apply(item) {
     var el = item.el;
+    // 大面积元素只保留主题自身的模糊：位移图在这个尺度上看不出弯折，纯属浪费
+    if (!item.refract) { release(el); return; }
     var radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
     release(el);
     if (!saved.has(el)) {
@@ -280,7 +287,9 @@
       });
     }
     var id = installFilter(el, item.w, item.h, radius);
-    var chain = 'url(#' + id + ') blur(' + state.blur + 'px) saturate(1.3) brightness(1.02)';
+    // 弹窗的模糊压小一点，否则折射被糊掉
+    var blurPx = el.classList.contains('uc-modal') ? Math.min(state.blur, 4) : state.blur;
+    var chain = 'url(#' + id + ') blur(' + blurPx + 'px) saturate(1.3) brightness(1.02)';
     try {
       el.style.setProperty('-webkit-backdrop-filter', chain, 'important');
       el.style.setProperty('backdrop-filter', chain, 'important');
@@ -323,11 +332,21 @@
     return supported && state.on && (!state.auto || themeActive());
   }
 
+  // 设置项只在液态玻璃主题下出现；换到别的主题就收起来，
+  // 否则用户装了插件却在任何主题里都能看到这组开关。
+  function syncSectionVisibility() {
+    var show = themeActive() || !state.auto;
+    var sec = document.getElementById(SEC_ID);
+    if (!show) { if (sec) sec.remove(); return; }
+    if (!sec) ensureSection(); else sync();
+  }
+
   function refresh(force) {
     lastRun = Date.now();
     if (!shouldRun()) {
       if (applied.size || (defs && defs.isConnected)) clearAll();
       lastSig = '';
+      syncSectionVisibility();
       return;
     }
     document.documentElement.classList.add('urppp-lg-on');
@@ -346,6 +365,7 @@
       if (!applied.has(t.el)) apply(t);
       if (ro) ro.observe(t.el);
     });
+    syncSectionVisibility();
   }
 
   function schedule(delay, force) {
@@ -381,7 +401,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class']
+      attributeFilter: ['class', 'data-urppp-skin']
     });
   }
 
@@ -513,8 +533,8 @@
     schedule(120);
     // 设置面板是懒创建的：出现后再补分区，并用观察器兜住重渲染
     var secTimer = setInterval(function () {
-      var sec = ensureSection();
-      if (sec) { clearInterval(secTimer); }
+      if (!(themeActive() || !state.auto)) return;
+      if (ensureSection()) clearInterval(secTimer);
     }, 600);
     setTimeout(function () { clearInterval(secTimer); }, 30000);
   }

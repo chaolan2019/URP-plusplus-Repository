@@ -26,22 +26,34 @@ html[data-urppp-skin="liquid-glass"]{
   --text-secondary:#4C4038!important;
   --text-muted:#7A6C61!important;
   --border:rgba(255,255,255,.66)!important;
-  --border-focus:rgba(70,56,46,.42)!important;
-  --primary:#2B231E!important;
-  --primary-hover:#3C3129!important;
-  --ring:rgba(43,35,30,.16)!important;
+  --border-focus:var(--urppp-accent,#2B231E)!important;
+  /* 主色跟随种子色：用户选什么颜色，玻璃就染什么色，按钮也一并用它 */
+  --primary:var(--urppp-accent,#2B231E)!important;
+  --primary-hover:var(--urppp-accent-hover,#3C3129)!important;
+  --ring:var(--urppp-accent-ring,rgba(43,35,30,.16))!important;
   --success:#4F7A5A!important;
   --danger:#A2503F!important;
   --warning:#A2762F!important;
   --info:#4A6E86!important;
   --shadow:0 18px 40px -24px rgba(60,42,30,.40)!important;
 
-  /* 玻璃材质 */
-  --lg-tint:rgba(255,255,255,.62);
+  /* 玻璃材质：底色由主色染，避免整片泛白 */
+  --lg-tint:rgba(255,255,255,.52);
+  --lg-tint:color-mix(in srgb,var(--primary) 16%,rgba(255,255,255,.38));
   --lg-tint-soft:rgba(255,255,255,.42);
+  --lg-tint-soft:color-mix(in srgb,var(--primary) 12%,rgba(255,255,255,.30));
+  --lg-tint-strong:rgba(255,255,255,.72);
+  --lg-tint-strong:color-mix(in srgb,var(--primary) 6%,rgba(255,255,255,.72));
+  /* 弹窗内容要能读，所以底比卡片更实 */
+  --lg-tint-modal:rgba(255,255,255,.80);
+  --lg-tint-modal:color-mix(in srgb,var(--primary) 4%,rgba(255,255,255,.80));
   --lg-rim:rgba(255,255,255,.78);
+  /* 内容区遮罩：正文直接压在照片上会看不清，这层保证可读又不挡死 */
+  --lg-scrim:rgba(252,249,245,.60);
+  --lg-scrim:color-mix(in srgb,var(--primary) 4%,rgba(252,249,245,.60));
   --lg-blur:10px;
-  --lg-sat:1.35;
+  --lg-blur-modal:6px;   /* 弹窗模糊更小，折射更明显 */
+  --lg-sat:1.55;
   --lg-bright:1.02;
   --lg-refract:68;   /* 0-100，插件读取后作为强度初值 */
   --lg-bevel:26;     /* 折射带宽度（px） */
@@ -56,10 +68,10 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
   --text-secondary:rgba(243,238,232,.70)!important;
   --text-muted:rgba(243,238,232,.48)!important;
   --border:rgba(255,255,255,.16)!important;
-  --border-focus:rgba(255,255,255,.34)!important;
-  --primary:#F3EEE8!important;
-  --primary-hover:#FFFFFF!important;
-  --ring:rgba(255,255,255,.16)!important;
+  --border-focus:var(--urppp-accent,#F3EEE8)!important;
+  --primary:var(--urppp-accent,#F3EEE8)!important;
+  --primary-hover:var(--urppp-accent-hover,#FFFFFF)!important;
+  --ring:var(--urppp-accent-ring,rgba(255,255,255,.16))!important;
   --success:#8FB79A!important;
   --danger:#D68D7C!important;
   --warning:#D6B173!important;
@@ -67,8 +79,16 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
   --shadow:0 22px 48px -26px rgba(0,0,0,.72)!important;
 
   --lg-tint:rgba(255,255,255,.09);
+  --lg-tint:color-mix(in srgb,var(--primary) 16%,rgba(255,255,255,.06));
   --lg-tint-soft:rgba(255,255,255,.05);
+  --lg-tint-soft:color-mix(in srgb,var(--primary) 10%,rgba(255,255,255,.04));
+  --lg-tint-strong:rgba(255,255,255,.14);
+  --lg-tint-strong:color-mix(in srgb,var(--primary) 12%,rgba(255,255,255,.06));
+  --lg-tint-modal:rgba(24,27,34,.86);
+  --lg-tint-modal:color-mix(in srgb,var(--primary) 10%,rgba(24,27,34,.86));
   --lg-rim:rgba(255,255,255,.20);
+  --lg-scrim:rgba(20,23,30,.58);
+  --lg-scrim:color-mix(in srgb,var(--primary) 8%,rgba(20,23,30,.58));
   --lg-bright:1.16;
 }
 
@@ -90,7 +110,8 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"] body{
     radial-gradient(1000px 760px at 74% 100%,#26382F,transparent 62%),
     linear-gradient(160deg,#1E222C 0%,#191D25 52%,#15181E 100%)!important;
 }
-/* 内容容器让出底色，玻璃与页面色调靠背景承载 */
+/* 内容容器不能全透明：正文与表格直接压在背景照片上时完全读不清。
+   这里给一层很淡的遮罩，既能看清字，也不至于把背景挡死。 */
 html[data-urppp-skin="liquid-glass"] .main-container,
 html[data-urppp-skin="liquid-glass"] .main-content,
 html[data-urppp-skin="liquid-glass"] .main-content-inner,
@@ -98,6 +119,11 @@ html[data-urppp-skin="liquid-glass"] .page-content,
 html[data-urppp-skin="liquid-glass"] #page-content-template{
   background:transparent!important;
   background-image:none!important;
+}
+html[data-urppp-skin="liquid-glass"] .page-content,
+html[data-urppp-skin="liquid-glass"] #page-content-template{
+  background:var(--lg-scrim)!important;
+  border-radius:var(--radius)!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root{
   background:transparent!important;
@@ -149,6 +175,14 @@ html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-moda
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-tabbar,
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-pane{
   box-shadow:var(--shadow),0 0 0 1px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.10)!important;
+}
+
+/* 弹窗：模糊更小，折射更明显 */
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal.open{
+  background:var(--lg-tint-modal)!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+  backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
 }
 
 /* 卡片头部不叠第二层玻璃 */
@@ -308,7 +342,7 @@ html[data-urppp-skin="liquid-glass"] .chosen-results li.highlighted{background:v
 html[data-urppp-skin="liquid-glass"] .table,
 html[data-urppp-skin="liquid-glass"] table,
 html[data-urppp-skin="liquid-glass"] .dataTable{
-  background:transparent!important;
+  background:var(--lg-tint-strong)!important;
   color:var(--text)!important;
   border-color:color-mix(in srgb,var(--text) 12%,transparent)!important;
 }
@@ -402,6 +436,24 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-sec{
   padding:14px 16px!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-sec h3{color:var(--text)!important;font-size:13px!important;}
+/* 插件「液态玻璃」分区：跟随主题的按钮/滑块样式 */
+html[data-urppp-skin="liquid-glass"] .urppp-lg-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:7px 0;font-size:12.5px;color:var(--text-secondary)!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-row .urppp-set-btn{
+  min-width:70px;height:28px;font-size:12px;border-radius:9px!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-row .urppp-set-btn.ac{
+  background:var(--primary)!important;color:var(--surface-solid,#FFF9F3)!important;border-color:transparent!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-slider{
+  display:grid;grid-template-columns:48px 1fr;align-items:center;gap:10px;
+  padding:7px 0;font-size:12.5px;color:var(--text-secondary)!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-slider input[type=range]{
+  width:100%;height:16px;accent-color:var(--primary);
+}
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tip{color:var(--text-muted)!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-mode,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-follow{
@@ -558,11 +610,8 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{
   opacity:1!important;
   animation:lgGlassIn .4s cubic-bezier(.22,1,.36,1) both!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel.open,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal.open,
-html[data-urppp-skin="liquid-glass"] #urppp-update-changelog.open{
-  animation:lgGlassIn .3s cubic-bezier(.22,1,.36,1) both!important;
-}
+/* 弹窗/面板自带定位用的 transform（translate(-50%,-50%)），再套位移动画会把它们顶到别处，
+   所以这两类只用它们自己的过渡，不加动画。 */
 @keyframes lgGlassIn{
   from{transform:translateY(12px) scale(.994);}
   to{transform:none;}
