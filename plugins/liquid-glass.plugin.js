@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.1
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.2
  *
  * 架构（基于 Glisse 0kzh/glisse 光学渲染管线重构）：
  *  1. 主引擎（WebGL2 单通道光学着色器）：
@@ -26,7 +26,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.1';
+  var VERSION = '2.0.2';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -93,6 +93,9 @@
   }
   function reducedTransparency() {
     try { return matchMedia('(prefers-reduced-transparency: reduce)').matches; } catch (e) { return false; }
+  }
+  function reducedMotion() {
+    try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
   }
   function supportsBackdropSvg() {
     try {
@@ -869,6 +872,172 @@
     return true;
   }
 
+  /* -------------------------------------------- Edge 式边界拉长回弹（同步帧） */
+  // 用 overscroll-behavior:none 屏蔽合成器盲拉后，改由主线程 Glisse 解析阻尼弹簧
+  // 驱动轻微 scaleY 拉伸；stepElastics 在 renderFrame 开头执行，确保同帧重绘 WebGL2，
+  // 卡片拉长时背景折射纹丝不动、零贴图错位。
+  var ELASTIC_MAX = 0.052; // 最大拉长约 5.2%，贴近 Edge 边界弹性手感
+  var elasticStates = new Map(); // scroller -> { scroller, inner, pull, value, velocity, target, side, releaseTimer }
+  var lastElasticTime = 0;
+
+  function resolveElasticPair(targetNode) {
+    if (!targetNode || !targetNode.closest) return null;
+    var scroller = targetNode.closest('#urppp-clean-root .uc-shell, #urppp-settings-panel .urppp-set-body, #urppp-clean-root .uc-modal-bd');
+    if (!scroller) return null;
+    var inner = null;
+    if (scroller.classList.contains('uc-shell')) {
+      inner = scroller.querySelector('.uc-shell-inner');
+    } else if (scroller.classList.contains('urppp-set-body')) {
+      inner = scroller.querySelector('.urppp-set-pane.ac');
+    } else if (scroller.classList.contains('uc-modal-bd')) {
+      inner = scroller.firstElementChild;
+    }
+    if (!inner || inner.nodeType !== 1) return null;
+    return { scroller: scroller, inner: inner };
+  }
+
+  function getElasticState(scroller, inner) {
+    var st = elasticStates.get(scroller);
+    if (!st) {
+      st = {
+        scroller: scroller,
+        inner: inner,
+        pull: 0,
+        value: 0,
+        velocity: 0,
+        target: 0,
+        side: 0, // 1 = 顶边向下拉长, -1 = 底边向上拉长
+        releaseTimer: 0
+      };
+      elasticStates.set(scroller, st);
+    } else if (st.inner !== inner) {
+      resetElasticInner(st);
+      st.inner = inner;
+    }
+    return st;
+  }
+
+  function resetElasticInner(st) {
+    if (st.inner && st.inner.style) {
+      st.inner.style.removeProperty('transform');
+      st.inner.style.removeProperty('transform-origin');
+      st.inner.style.removeProperty('will-change');
+    }
+  }
+
+  function clearElasticsAll() {
+    elasticStates.forEach(function (st) {
+      clearTimeout(st.releaseTimer);
+      resetElasticInner(st);
+    });
+    elasticStates.clear();
+  }
+
+  function advanceSpring(st, dt, stiffness, damping) {
+    var x = st.value - st.target;
+    var v = st.velocity;
+    var half = damping * 0.5;
+    var disc = half * half - stiffness;
+    if (Math.abs(disc) < 1e-4) {
+      var dec = Math.exp(-half * dt);
+      var b = v + half * x;
+      st.value = st.target + dec * (x + b * dt);
+      st.velocity = dec * (v - half * b * dt);
+    } else if (disc > 0) {
+      var root = Math.sqrt(disc);
+      var r1 = -half + root;
+      var r2 = -half - root;
+      var a = (v - r2 * x) / (r1 - r2);
+      var c = x - a;
+      st.value = st.target + a * Math.exp(r1 * dt) + c * Math.exp(r2 * dt);
+      st.velocity = a * r1 * Math.exp(r1 * dt) + c * r2 * Math.exp(r2 * dt);
+    } else {
+      var omega = Math.sqrt(-disc);
+      var dec2 = Math.exp(-half * dt);
+      var cos = Math.cos(omega * dt);
+      var sin = Math.sin(omega * dt);
+      st.value = st.target + dec2 * (x * cos + ((v + half * x) / omega) * sin);
+      st.velocity = dec2 * (v * cos - ((half * v + stiffness * x) / omega) * sin);
+    }
+  }
+
+  function stepElastics(now) {
+    if (!elasticStates.size) { lastElasticTime = now; return false; }
+    var dt = lastElasticTime ? clamp((now - lastElasticTime) / 1000, 0.001, 0.05) : 0.016;
+    lastElasticTime = now;
+    var active = false;
+
+    elasticStates.forEach(function (st, scroller) {
+      if (!scroller.isConnected || !st.inner || !st.inner.isConnected) {
+        clearTimeout(st.releaseTimer);
+        elasticStates.delete(scroller);
+        return;
+      }
+      var pulling = st.target > 0.0001;
+      advanceSpring(st, dt, pulling ? 420 : 230, pulling ? 36 : 24);
+      if (st.value < 0) { st.value = 0; st.velocity = 0; }
+
+      if (!pulling && st.value < 0.00035 && Math.abs(st.velocity) < 0.002) {
+        st.value = 0;
+        st.velocity = 0;
+        st.pull = 0;
+        st.side = 0;
+        resetElasticInner(st);
+        elasticStates.delete(scroller);
+        return;
+      }
+
+      active = true;
+      st.inner.style.willChange = 'transform';
+      st.inner.style.transformOrigin = st.side < 0 ? '50% 100%' : '50% 0%';
+      st.inner.style.transform = 'scaleY(' + (1 + st.value).toFixed(5) + ')';
+    });
+    return active;
+  }
+
+  function feedElasticDelta(scroller, inner, deltaY, isTouch) {
+    if (!isSkinActive() || reducedMotion()) return;
+    var maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    var atTop = scroller.scrollTop <= 0.5;
+    var atBottom = scroller.scrollTop >= maxScroll - 1.5;
+
+    var existing = elasticStates.get(scroller);
+    // 反向滚动：立刻松手回弹，不阻滞正常滚动
+    if (existing && ((existing.side > 0 && deltaY > 0) || (existing.side < 0 && deltaY < 0))) {
+      existing.pull = 0;
+      existing.target = 0;
+      clearTimeout(existing.releaseTimer);
+      wake(360);
+      return;
+    }
+
+    var side = 0;
+    var amount = 0;
+    if (atTop && deltaY < 0) { side = 1; amount = -deltaY; }
+    else if (atBottom && deltaY > 0) { side = -1; amount = deltaY; }
+    else return;
+
+    var wasEmpty = elasticStates.size === 0;
+    var st = getElasticState(scroller, inner);
+    if (st.side && st.side !== side) { st.pull = 0; st.value = 0; st.velocity = 0; }
+    st.side = side;
+    st.pull = Math.min(900, st.pull + amount * (isTouch ? 1.15 : 0.72));
+    st.target = ELASTIC_MAX * (1 - 1 / (1 + st.pull / 240));
+    if (wasEmpty) lastElasticTime = performance.now();
+
+    if (!isTouch) {
+      clearTimeout(st.releaseTimer);
+      st.releaseTimer = setTimeout(function () {
+        st.pull = 0;
+        st.target = 0;
+        wake(420);
+      }, 95);
+    }
+    wake(360);
+  }
+
+  var touchTrack = null;
+
   /* -------------------------------------------------- 主渲染调度（按需唤醒） */
   var rafId = 0;
   var wakeUntil = 0;
@@ -910,6 +1079,9 @@
       teardownAll();
       return;
     }
+
+    // 先推进 Edge 式弹性拉长，保证下方 getBoundingClientRect 与 WebGL2 在同一帧同步重绘
+    var elasticMoving = stepElastics(performance.now());
 
     ensureSection();
 
@@ -983,7 +1155,7 @@
 
     syncTip();
 
-    if (drewAny || performance.now() < wakeUntil) {
+    if (drewAny || elasticMoving || performance.now() < wakeUntil) {
       rafId = requestAnimationFrame(renderFrame);
     }
   }
@@ -1000,6 +1172,7 @@
     isTornDown = true;
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     wakeUntil = 0;
+    clearElasticsAll();
     teardownDrawnAll();
     clearSvgAll();
     applyRootVars();
@@ -1224,10 +1397,39 @@
       bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
 
-    // 滚动、滚轮/触控惯性、窗口缩放、过渡动画按需唤醒
+    // 滚动、滚轮/触控越界弹性拉长、窗口缩放、过渡动画按需唤醒
     window.addEventListener('scroll', function () { if (isSkinActive()) wake(240); }, { capture: true, passive: true });
-    window.addEventListener('wheel', function () { if (isSkinActive()) wake(280); }, { capture: true, passive: true });
-    window.addEventListener('touchmove', function () { if (isSkinActive()) wake(280); }, { capture: true, passive: true });
+    window.addEventListener('wheel', function (ev) {
+      if (!isSkinActive()) return;
+      if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) && ev.deltaY !== 0) {
+        var pair = resolveElasticPair(ev.target);
+        if (pair) feedElasticDelta(pair.scroller, pair.inner, ev.deltaY, false);
+      }
+      wake(280);
+    }, { capture: true, passive: true });
+    window.addEventListener('touchstart', function (ev) {
+      if (!isSkinActive() || ev.touches.length !== 1) { touchTrack = null; return; }
+      var pair = resolveElasticPair(ev.target);
+      touchTrack = pair ? { scroller: pair.scroller, inner: pair.inner, y: ev.touches[0].clientY } : null;
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', function (ev) {
+      if (!isSkinActive()) return;
+      if (touchTrack && ev.touches.length === 1) {
+        var y = ev.touches[0].clientY;
+        var dy = touchTrack.y - y; // 手指下滑 -> dy < 0（顶部越界）
+        touchTrack.y = y;
+        if (dy !== 0) feedElasticDelta(touchTrack.scroller, touchTrack.inner, dy, true);
+      }
+      wake(280);
+    }, { capture: true, passive: true });
+    var releaseTouch = function () {
+      if (!touchTrack) return;
+      var st = elasticStates.get(touchTrack.scroller);
+      if (st) { st.pull = 0; st.target = 0; wake(420); }
+      touchTrack = null;
+    };
+    window.addEventListener('touchend', releaseTouch, { capture: true, passive: true });
+    window.addEventListener('touchcancel', releaseTouch, { capture: true, passive: true });
     window.addEventListener('resize', function () { if (isSkinActive()) { forceAllDirty(); wake(300); } }, { passive: true });
     document.addEventListener('transitionstart', function () { if (isSkinActive()) wake(400); }, { capture: true, passive: true });
     document.addEventListener('animationstart', function () { if (isSkinActive()) wake(420); }, { capture: true, passive: true });
