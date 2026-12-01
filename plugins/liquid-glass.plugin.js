@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.13
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.14
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
  *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
@@ -17,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.13';
+  var VERSION = '2.0.14';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -774,6 +774,9 @@
           if (!inClean) continue;
         }
         if (hasTrackedAncestor(el, seen)) continue;
+        // 含 FullCalendar（#main-calendar）的首页日程卡不能施加 backdrop-filter / position:relative，
+        // 否则会为内部悬停课程详情框建立新的包含块，导致提示框偏离鼠标并被 overflow:hidden 裁切
+        if (group.role === 'card' && el.querySelector('#main-calendar')) continue;
 
         var cs = getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden') continue;
