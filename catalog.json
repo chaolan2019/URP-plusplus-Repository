@@ -124,7 +124,7 @@
       "type": "theme",
       "name": "液态玻璃",
       "description": "Apple Liquid Glass 蓝白与深灰材质层，配合自定义背景与光学引擎插件可呈现真实斜面折射与色散。",
-      "version": "2.0.7",
+      "version": "2.0.8",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -142,14 +142,14 @@
       "dynamic": true,
       "palettes": false,
       "cardCss": ".urppp-skin-card[data-skin=\"liquid-glass\"]{background:linear-gradient(135deg,rgba(255,255,255,.78),rgba(220,238,255,.52))!important;color:#1D1D1F!important;border:1px solid rgba(0,113,227,.22)!important;border-radius:20px!important;box-shadow:0 14px 32px -18px rgba(0,113,227,.28),inset 0 1px 0 rgba(255,255,255,.85)!important;padding-bottom:52px}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-meta{color:inherit!important}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply{background:#0071E3!important;color:#FFFFFF!important;border:1px solid transparent!important;border-radius:12px!important;box-shadow:0 8px 18px -10px rgba(0,113,227,.75)!important;transition:transform .16s ease,background .16s ease!important}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply:hover{background:#0077ED!important;transform:translateY(-1px)!important}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply.is-current{background:#1D1D1F!important;color:#FFFFFF!important}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del{background:transparent!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.24)!important;border-radius:12px!important;box-shadow:none!important;transition:background .16s ease,border-color .16s ease!important}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo:hover,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del:hover{background:rgba(29,29,31,.07)!important;border-color:rgba(29,29,31,.42)!important}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"]{background:linear-gradient(135deg,rgba(40,42,50,.86),rgba(16,44,78,.58))!important;color:#F5F5F7!important;border-color:rgba(10,132,255,.32)!important;box-shadow:0 18px 40px -20px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.14)!important}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc{color:inherit!important}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply{background:#0A84FF!important;color:#FFFFFF!important;box-shadow:0 8px 20px -10px rgba(10,132,255,.8)!important}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply:hover{background:#409CFF!important}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply.is-current{background:#F5F5F7!important;color:#1C1C1E!important}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del{background:transparent!important;color:#F5F5F7!important;border-color:rgba(255,255,255,.26)!important}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo:hover,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del:hover{background:rgba(255,255,255,.12)!important;border-color:rgba(255,255,255,.44)!important}",
-      "signature": "r9SfzYPU6tll/ZWDD9R0NtvtZm1YkKCvxxYe2uUKysUF5WJ4F0tstpDEO4KYPIefTypTV4u+Ynluuhg6a8NrAw=="
+      "signature": "zEveZaUiJeox6BBJ/C919z1iTVk+IrtvDXuGpB1SBZxPjP1GUdBsm5BE2slG7iotkbZiBz7Yoo90kuLfE+IkDA=="
     },
     {
       "id": "liquid-glass-refract",
       "type": "plugin",
       "name": "液态玻璃光学引擎",
       "description": "基于 Glisse WebGL2 单通道着色器的液态玻璃折射、7 采样色散、定向高光与同帧边界弹性引擎，全浏览器生效。",
-      "version": "2.0.7",
+      "version": "2.0.8",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -159,7 +159,7 @@
         "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/liquid-glass.plugin.js"
       ],
       "allowJS": true,
-      "signature": "ZQsYZIU66F6UDj+pV9kR+u+if+f8SQBu+Yf8KtV0vdd9HUjVoAa+AdQdpqnoJS5LPJUqnOAFzGchFSYtLoVhCg=="
+      "signature": "nop38QDcMphE7n86o/2vJz1pbaD5WfuUG7U7m7LyNwAFvV/zTH0cpDGKscCGlXOJmkuUTmBh9Gf69xSi+7pYBQ=="
     }
   ],
   "pubkey": "lms9OwNzptGujodtFe/M2QDVNVLAX+y2BiRkr31G8Pw="
