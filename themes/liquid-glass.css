@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.0.6
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.7
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
  * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
@@ -141,6 +141,8 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-shell,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root #uc-score-wrap,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel #urpppp-subpanel .urpppp-sub-body,
 html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline,
 html[data-urppp-skin="liquid-glass"] #sidebar{
   overscroll-behavior:none!important;
@@ -229,12 +231,39 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel{
   -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
   backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
 }
-/* 设置二级页（商店/辅助插件子面板）：近不透明实底，绝不透出底层一级菜单 */
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-subpanel,
-html[data-urppp-skin="liquid-glass"] #urpppp-subpanel{
-  background:var(--lg-subpanel-solid)!important;
+/* 设置二级页（商店/辅助插件子面板）：共享设置面板外壳的液态玻璃，同时隐藏底层一级菜单，
+   使用 visibility+opacity 而非 display:none，返回时保留一级页滚动位置且零重绘。 */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel > .urppp-store-subpanel,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel > #urpppp-subpanel{
+  background:transparent!important;
+  background-color:transparent!important;
   -webkit-backdrop-filter:none!important;
   backdrop-filter:none!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel:has(> .urppp-store-subpanel.open, > #urpppp-subpanel.open) > .urppp-set-head,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel:has(> .urppp-store-subpanel.open, > #urpppp-subpanel.open) > .urppp-set-tabs,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel:has(> .urppp-store-subpanel.open, > #urpppp-subpanel.open) > .urppp-set-body{
+  opacity:0!important;
+  visibility:hidden!important;
+  pointer-events:none!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-head,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel #urpppp-subpanel .urpppp-sub-head,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel #urpppp-subpanel .urpppp-sub-body{
+  background:transparent!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-item,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-src-item{
+  background:var(--lg-within)!important;
+  border-color:var(--lg-edge)!important;
+}
+/* 若辅助插件子面板独立挂在根层（无主面板壳），自行承担液态玻璃底 */
+html[data-urppp-skin="liquid-glass"] > #urpppp-subpanel{
+  background:var(--lg-glass-panel)!important;
+  border:1px solid var(--lg-edge)!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
 }
 
 /* 遮罩层：绝不挂全屏 backdrop-filter（消除掉帧与弹窗二次发糊） */
