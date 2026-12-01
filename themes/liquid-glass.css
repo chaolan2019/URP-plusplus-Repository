@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.0.12
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.13
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
  * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
@@ -335,20 +335,39 @@ html[data-urppp-skin="liquid-glass"] #sidebar[data-lg-drawn="whole"]{
 html[data-urppp-skin="liquid-glass"] [data-lg-drawn="whole"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
   box-shadow:var(--shadow)!important;
 }
-/* 纯 CSS 双源定向边缘高光（零 canvas、零 mask-composite 离屏 Pass，随 --lg-rim-shine 实时联动） */
+/* Apple iOS 26 双源定向高光边（纯 CSS mask-composite 零 canvas 方案：左上主光 + 右下反射，随 --lg-rim-shine 联动） */
 html[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
-  box-shadow:
-    var(--shadow),
-    inset 1px 1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.92)),
-    inset -1px -1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.56)),
-    inset 0 0 0 0.5px rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.26))!important;
+  box-shadow:var(--shadow),inset 0 0 0 0.5px rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.28))!important;
 }
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
-  box-shadow:
-    var(--shadow),
-    inset 1px 1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.62)),
-    inset -1px -1px 0 rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.36)),
-    inset 0 0 0 0.5px rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.18))!important;
+html[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.clearfix):not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar):not(#urppp-settings-panel):not(.uc-modal):not(.cal-dialog):not(#urppp-confirm):not(#urppp-toast):not(#urppp-dl-progress){
+  position:relative;
+}
+html[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.clearfix):not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar)::after{
+  content:""!important;
+  position:absolute!important;
+  inset:0!important;
+  border-radius:inherit!important;
+  padding:1.25px!important;
+  pointer-events:none!important;
+  z-index:6!important;
+  background:linear-gradient(135deg,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.98)) 0%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.26)) 24%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.08)) 50%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.26)) 76%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.78)) 100%)!important;
+  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0)!important;
+  -webkit-mask-composite:xor!important;
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0)!important;
+  mask-composite:exclude!important;
+}
+html.urppp-theme-dark[data-urppp-skin="liquid-glass"] [data-lg-native="1"]:not(.clearfix):not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar)::after{
+  background:linear-gradient(135deg,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.72)) 0%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.20)) 24%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.06)) 50%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.20)) 76%,
+    rgba(255,255,255,calc(var(--lg-rim-shine,0.44) * 0.56)) 100%)!important;
 }
 /* 内层滚动容器合成隔离：设置面板与弹窗内部滚动不反向触发外层重排 */
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
