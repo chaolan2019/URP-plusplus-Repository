@@ -1,7 +1,7 @@
 {
   "name": "SCU URP++ 主题与插件仓库",
   "version": 1,
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "items": [
     {
       "id": "flat",
@@ -26,7 +26,7 @@
       "dark": true,
       "dynamic": true,
       "palettes": false,
-      "signature": "VO+KmfiF8G1fsjZ5ehepS0Uxi7bItALaMZXHSmDLzPvIdjaZ4svrkEZ655IK/u5LtphUk1FAhABIAtbfaT+6Dw=="
+      "signature": "utzqmvAhdFcH1CcnB8qJO2PVUJ3/fhTDciUg+b3OEKu3OoKfdsMp01GKqljEtJrAWJ9BIOhcsJ+dbvsY7qawAQ=="
     },
     {
       "id": "organic",
@@ -51,7 +51,7 @@
       "dark": true,
       "dynamic": false,
       "palettes": false,
-      "signature": "1OqkuIVT3sCbleiPo+Cy6qMfALLNHaczoLScpPRGao7fr8dFMcUlpTUzcnxIBv/0vxJ/iqyIQlYVqMHc8sOrDA=="
+      "signature": "e5MeNUFXebkMb4CjTaa+iBoPq9LWMl3VGFHQlays0lhxYbKyY0mX13rbiTka0NK94YwW2UIO35Z4KoYRZraQAg=="
     },
     {
       "id": "brutal",
@@ -76,7 +76,7 @@
       "dark": true,
       "dynamic": false,
       "palettes": true,
-      "signature": "r0yXZoQnqLTovdg/i82ugVJRTQR114DtRRAlt+xfIvZmPrBESflWE57veihd1bcUb+82qpjQ2CmBgMgJ3+12Aw=="
+      "signature": "XCdTdovxr2OV+1lIGrPrBUMDhrR0+46ucsHIQqER7bU8Ziq7PUMyKrXHFlAsrW3Dzc2ZXBZHKmgeFVesmdGZCA=="
     },
     {
       "id": "neu",
@@ -101,7 +101,7 @@
       "dark": true,
       "dynamic": false,
       "palettes": false,
-      "signature": "cFnGVTRJL86u7/yU6AdWOJFuGKcfMxgS7iP7FCDubRTIlCugl8hMM48J9cqSI2pOy50X+iW/8orOdVT6HvdHBQ=="
+      "signature": "EbR1dufzHC3gJuXkFhMhIQ8ISNMjkv+KCqlVPT15eMo9oLtU1+OH+zQQSPLj65jc91hIlxlZyjnvFJVGyA4JCg=="
     },
     {
       "id": "assist",
@@ -117,8 +117,50 @@
         "https://gitee.com/chaolan2026/URP-plusplus-Repository/raw/main/plugins/urpppp.plugin.js",
         "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/urpppp.plugin.js"
       ],
-      "signature": "v+921ZmjPCb/987lyarcL7racG3r3YQXWhi2rqnnbJOud96RPG3Ad/mC0+Hk760q9Dc6UbGTIpll3kY+EPgCCg=="
+      "signature": "w9zk/1zZIAyBzValIh0xt5d8G5tuE1ghZPapgsbFtHTk/lVYWUaqvTa6HynePAAbSNhLJeWRsQwXiskByw2XAQ=="
+    },
+    {
+      "id": "liquid-glass",
+      "type": "theme",
+      "name": "液态玻璃",
+      "description": "半透明磨砂表面加边缘折射，配自定义背景最好看。",
+      "version": "1.0.0",
+      "author": "Chao_Lan",
+      "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
+      "minAPP": "1.9.4",
+      "entry": [
+        "https://raw.githubusercontent.com/chaolan2019/URP-plusplus-Repository/main/themes/liquid-glass.css",
+        "https://gitee.com/chaolan2026/URP-plusplus-Repository/raw/main/themes/liquid-glass.css",
+        "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/themes/liquid-glass.css"
+      ],
+      "preview": [
+        "#F3EEE7",
+        "#2B231E",
+        "#E8DCCB"
+      ],
+      "dark": true,
+      "dynamic": false,
+      "palettes": false,
+      "cardCss": ".urppp-skin-card[data-skin=\"liquid-glass\"]{background:rgba(255,255,255,.62);color:#1F1915;border:1px solid rgba(255,255,255,.85);border-radius:20px;box-shadow:0 18px 40px -24px rgba(60,42,30,.45),inset 0 1px 0 rgba(255,255,255,.7);backdrop-filter:blur(14px) saturate(1.35);-webkit-backdrop-filter:blur(14px) saturate(1.35)}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-meta{color:inherit}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply{background:#2B231E;color:#FFF9F3;border:1px solid transparent;border-radius:12px;box-shadow:0 10px 22px -14px rgba(38,28,20,.9);transition:transform .16s ease,background .16s ease}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply:hover{background:#3C3129;transform:translateY(-1px)}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del{background:transparent;color:#1F1915;border:1px solid rgba(31,25,21,.28);border-radius:12px;box-shadow:none;transition:background .16s ease,color .16s ease,border-color .16s ease}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo:hover,.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del:hover{background:rgba(31,25,21,.08);border-color:rgba(31,25,21,.4)}.urppp-skin-card[data-skin=\"liquid-glass\"].is-current{border-color:#2B231E}.urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply.is-current{background:#2B231E;color:#FFF9F3}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"]{background:rgba(30,34,42,.62);color:#F3EEE8;border-color:rgba(255,255,255,.16);box-shadow:0 22px 48px -26px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.1)}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc{color:inherit}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply{background:#F3EEE8;color:#1A1C21}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-apply:hover{background:#fff}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del{background:transparent;color:#F3EEE8;border-color:rgba(255,255,255,.28)}html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-repo:hover,html.urppp-theme-dark .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-store-del:hover{background:rgba(255,255,255,.12)}",
+      "signature": "UK7W9hwKKwqyQ1SP37G0yPrxWXm9iT+vMtsXn5gZry9dJtq1QBKXihC+BQLcyLNqWT2cefeHPUb/OWFZPH4QAg=="
+    },
+    {
+      "id": "liquid-glass-refract",
+      "type": "plugin",
+      "name": "液态玻璃折射",
+      "description": "给液态玻璃主题补上边缘折射，仅 Chromium 生效。",
+      "version": "1.0.0",
+      "author": "Chao_Lan",
+      "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
+      "minAPP": "1.9.4",
+      "entry": [
+        "https://raw.githubusercontent.com/chaolan2019/URP-plusplus-Repository/main/plugins/liquid-glass.plugin.js",
+        "https://gitee.com/chaolan2026/URP-plusplus-Repository/raw/main/plugins/liquid-glass.plugin.js",
+        "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/liquid-glass.plugin.js"
+      ],
+      "allowJS": true,
+      "signature": "feSen0gAXiQkCfV+RWnvI6yNxioc0PlSs7NJBnvx9SjJ16bvIoBF+0OVfjTbYDj5M09bfSXSm2JQ4DtHBtY+Aw=="
     }
   ],
-  "pubkey": "/V7yfSzJTNzM0daRJN1NdHie0+pm/9T8verd1OxGcNE="
+  "pubkey": "lms9OwNzptGujodtFe/M2QDVNVLAX+y2BiRkr31G8Pw="
 }
