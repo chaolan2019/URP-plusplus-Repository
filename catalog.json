@@ -149,7 +149,7 @@
       "type": "plugin",
       "name": "液态玻璃光学引擎",
       "description": "基于 Glisse WebGL2 单通道着色器的液态玻璃折射、7 采样色散、定向高光与同帧边界弹性引擎，全浏览器生效。",
-      "version": "2.0.4",
+      "version": "2.0.5",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -159,7 +159,7 @@
         "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/liquid-glass.plugin.js"
       ],
       "allowJS": true,
-      "signature": "U2KekuoyAPIGAMeubmLVVLahoUxysF0ufqu3HVaTeBg0cK+2Xh+7YLRz4h/2WmMEsJzw+VRKmzIBI2Dd5s0HBA=="
+      "signature": "IpYyYFmtR4MFNG3ryoJFkBQG6Zih7r6Dr6LFOrcx1YsL9Uhp2h527HGxLmBG7lxEM01MbL6DpIUO1ckN4RwIAw=="
     }
   ],
   "pubkey": "lms9OwNzptGujodtFe/M2QDVNVLAX+y2BiRkr31G8Pw="
