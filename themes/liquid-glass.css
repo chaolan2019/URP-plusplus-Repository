@@ -40,7 +40,7 @@ html[data-urppp-skin="liquid-glass"]{
   --lg-tint:rgba(255,255,255,.62);
   --lg-tint-soft:rgba(255,255,255,.42);
   --lg-rim:rgba(255,255,255,.78);
-  --lg-blur:14px;
+  --lg-blur:10px;
   --lg-sat:1.35;
   --lg-bright:1.02;
   --lg-refract:68;   /* 0-100，插件读取后作为强度初值 */
@@ -166,21 +166,23 @@ html[data-urppp-skin="liquid-glass"] .urppp-card-body,
 html[data-urppp-skin="liquid-glass"] .modal-body{background:transparent!important;color:var(--text)!important;}
 
 /* ---------- 3. 顶栏与侧栏 ---------- */
+/* 顶栏与侧栏不用 backdrop-filter：面积大、滚动时每帧重采样，是卡顿的主要来源。
+   这两处给半透明底色就够。 */
 html[data-urppp-skin="liquid-glass"] #navbar,
 html[data-urppp-skin="liquid-glass"] .navbar{
-  background:var(--lg-tint-soft)!important;
+  background:color-mix(in srgb,var(--bg) 72%,transparent)!important;
   border-bottom:1px solid var(--lg-rim)!important;
   box-shadow:none!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
-  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
 }
 html[data-urppp-skin="liquid-glass"] #sidebar,
 html[data-urppp-skin="liquid-glass"] .sidebar{
-  background:var(--lg-tint-soft)!important;
+  background:color-mix(in srgb,var(--bg) 68%,transparent)!important;
   border-right:1px solid var(--lg-rim)!important;
   box-shadow:none!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
-  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
 }
 html[data-urppp-skin="liquid-glass"] .ace-nav>li>a,
 html[data-urppp-skin="liquid-glass"] .nav-user-photo,
@@ -548,12 +550,18 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-pane h5{color:v
 
 /* 入场动画只动 transform。
    玻璃卡片一旦经过 opacity 动画，Chromium 会给它一个合成组，
-   backdrop-filter 采样随即失效（实测），所以这里必须把 opacity 段拿掉。 */
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel{
+   backdrop-filter 采样随即失效（实测），所以这里必须把 opacity 段拿掉。
+   注意：只能对「本来就该可见」的元素强制 opacity，不能写成 #urppp-settings-panel
+   或 .uc-modal 的通用选择器——那两条是 opacity:0 隐藏、.open 才显示的，
+   强制 1 会让设置面板和详情弹窗在没打开时一直悬在界面上。 */
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{
   opacity:1!important;
   animation:lgGlassIn .4s cubic-bezier(.22,1,.36,1) both!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel.open,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal.open,
+html[data-urppp-skin="liquid-glass"] #urppp-update-changelog.open{
+  animation:lgGlassIn .3s cubic-bezier(.22,1,.36,1) both!important;
 }
 @keyframes lgGlassIn{
   from{transform:translateY(12px) scale(.994);}

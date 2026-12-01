@@ -9,20 +9,28 @@
  *   2. 按深度把采样点朝中心收缩，收缩量编码成位移图（R=水平 G=垂直）；
  *   3. 位移图塞进 feImage，经 feDisplacementMap 挂到 backdrop-filter 上。
  *   与参考实现的差别：只作用于边缘一圈（bevel），并按元素尺寸反推系数、
- *   限制最大位移，避免宽卡片整块被放大；边缘那圈用未模糊的原始采样参与
- *   位移，中间保持模糊以保证文字可读。
+ *   限制最大位移；边缘那圈用未模糊的原始采样参与位移，中间保持模糊以保证可读。
+ *
+ * 性能约束（改之前先读）：
+ *   - 每个挂滤镜的元素每帧都要重采样，元素越大越贵。这里只挂卡片级元素，
+ *     并且同屏封顶 10 个；顶栏、侧栏这类大面积 chrome 由主题用半透明底色处理。
+ *   - 每次 refresh 都要读一次布局。所以 refresh 必须做「目标没变就退出」的
+ *     签名比对，且被 MutationObserver 触发时节流（默认 700ms）。
  *
  * 限制：只有 Chromium 允许把 SVG 滤镜用于 backdrop-filter。Safari / Firefox
- * 直接不启用，主题的磨砂底照常工作。
+ * 不启用，主题的磨砂底照常工作。
  * ========================================================================== */
 (function () {
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '1.0.0';
-  var RES = 0.5;            // 位移图相对元素的分辨率
-  var MAX_TARGETS = 12;     // 同屏最多处理多少个元素
-  var MAX_AREA = 900000;    // 单个元素最大面积（CSS px²），超过不处理
+  var VERSION = '1.0.1';
+
+  var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
+  var RES = lowEnd ? 0.34 : 0.45;   // 位移图相对元素的分辨率
+  var MAX_TARGETS = lowEnd ? 6 : 10;
+  var MAX_AREA = 620000;            // 单个元素最大面积（CSS px²）
+  var MIN_GAP = 700;                // 两次 refresh 的最小间隔
 
   var host = (typeof window.__urpppPlugin === 'object' && window.__urpppPlugin) || null;
 
@@ -39,7 +47,7 @@
 
   function num(key, fallback) {
     var v = Number(kv.get(key));
-    return isFinite(v) && v > 0 ? v : fallback;
+    return isFinite(v) && v >= 0 ? v : fallback;
   }
   function bool(key, fallback) {
     var v = kv.get(key);
@@ -49,9 +57,8 @@
   var state = {
     on: bool('on', true),
     auto: bool('auto', true),
-    strength: num('strength', 68),
-    blur: num('blur', 14),
-    lowEnd: bool('lowEnd', false)
+    strength: num('strength', 60),
+    blur: num('blur', 8)
   };
 
   /* ---------------------------------------------------------- 能力检测 */
@@ -64,8 +71,7 @@
 
   function themeActive() {
     try {
-      var v = getComputedStyle(document.documentElement).getPropertyValue('--lg-refract').trim();
-      return v !== '';
+      return getComputedStyle(document.documentElement).getPropertyValue('--lg-refract').trim() !== '';
     } catch (e) { return false; }
   }
 
@@ -224,42 +230,46 @@
   }
 
   /* -------------------------------------------------------------- 目标 */
-  var MAIN_TARGETS = ['#navbar', '.urppp-card', '.urppp-stat-card', '.widget-box', '.panel'];
-  var CLEAN_TARGETS = ['#urppp-clean-root .uc-top', '#urppp-clean-root .uc-card', '#urppp-clean-root .uc-modal', '#urppp-settings-panel'];
+  var GROUPS = [
+    '#urppp-clean-root .uc-card',
+    '#urppp-clean-root .uc-top',
+    '#urppp-settings-panel.open',
+    '.urppp-card',
+    '.urppp-stat-card'
+  ];
 
-  function visible(el) {
-    if (!el || !el.isConnected) return null;
+  function measure(el) {
     var r = el.getBoundingClientRect();
     if (r.width < 80 || r.height < 40) return null;
     if (r.width * r.height > MAX_AREA) return null;
-    if (r.bottom < -80 || r.top > innerHeight + 80) return null;
+    if (r.bottom < -60 || r.top > innerHeight + 60) return null;
     var cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.99) return null;
+    if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+    if (Number(cs.opacity) < 0.99) return null;
     return r;
   }
 
   function collect() {
-    var list = [];
+    var out = [];
     var seen = new Set();
-    var groups = CLEAN_TARGETS.concat(MAIN_TARGETS);
-    for (var i = 0; i < groups.length && list.length < MAX_TARGETS; i++) {
-      var nodes = document.querySelectorAll(groups[i]);
-      for (var j = 0; j < nodes.length && list.length < MAX_TARGETS; j++) {
+    for (var i = 0; i < GROUPS.length && out.length < MAX_TARGETS; i++) {
+      var nodes = document.querySelectorAll(GROUPS[i]);
+      for (var j = 0; j < nodes.length && out.length < MAX_TARGETS; j++) {
         var el = nodes[j];
         if (seen.has(el)) continue;
         seen.add(el);
-        if (visible(el)) list.push(el);
+        var r = measure(el);
+        if (r) out.push({ el: el, w: Math.round(r.width), h: Math.round(r.height) });
       }
     }
-    return list;
+    return out;
   }
 
   var applied = new Map();   // el -> filterId
   var saved = new Map();     // el -> 原 inline backdrop-filter
 
-  function apply(el) {
-    var rect = visible(el);
-    if (!rect) { release(el); return; }
+  function apply(item) {
+    var el = item.el;
     var radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
     release(el);
     if (!saved.has(el)) {
@@ -269,8 +279,8 @@
         priority: el.style.getPropertyPriority('backdrop-filter')
       });
     }
-    var id = installFilter(el, Math.round(rect.width), Math.round(rect.height), radius);
-    var chain = 'url(#' + id + ') blur(' + state.blur + 'px) saturate(1.35) brightness(1.02)';
+    var id = installFilter(el, item.w, item.h, radius);
+    var chain = 'url(#' + id + ') blur(' + state.blur + 'px) saturate(1.3) brightness(1.02)';
     try {
       el.style.setProperty('-webkit-backdrop-filter', chain, 'important');
       el.style.setProperty('backdrop-filter', chain, 'important');
@@ -305,55 +315,50 @@
   }
 
   /* --------------------------------------------------------- 调度与观察 */
+  var lastRun = 0;
   var timer = 0;
-  var resizeTimers = new WeakMap();
+  var lastSig = '';
 
   function shouldRun() {
-    if (!supported) return false;
-    if (!state.on) return false;
-    if (state.auto && !themeActive()) return false;
-    return true;
+    return supported && state.on && (!state.auto || themeActive());
   }
 
-  function refresh() {
+  function refresh(force) {
+    lastRun = Date.now();
     if (!shouldRun()) {
       if (applied.size || (defs && defs.isConnected)) clearAll();
+      lastSig = '';
       return;
     }
     document.documentElement.classList.add('urppp-lg-on');
+
     var targets = collect();
-    // 先放掉已经不可见或超额的
+    var sig = targets.map(function (t) { return t.el.__lgKey + ':' + t.w + 'x' + t.h; }).join('|');
+    if (!force && sig === lastSig) return;
+    lastSig = sig;
+
+    var keep = new Set(targets.map(function (t) { return t.el; }));
     Array.from(applied.keys()).forEach(function (el) {
-      if (targets.indexOf(el) < 0) release(el);
+      if (!keep.has(el)) release(el);
     });
-    targets.forEach(function (el) {
-      var old = applied.get(el);
-      if (old) return;
-      apply(el);
-      observeSize(el);
+    targets.forEach(function (t) {
+      if (!t.el.__lgKey) t.el.__lgKey = 'g' + (seq++);
+      if (!applied.has(t.el)) apply(t);
+      if (ro) ro.observe(t.el);
     });
   }
 
-  function schedule(delay) {
+  function schedule(delay, force) {
     clearTimeout(timer);
-    timer = setTimeout(refresh, delay || 160);
+    var wait = Math.max(delay || 0, lastRun + MIN_GAP - Date.now(), 0);
+    timer = setTimeout(function () { refresh(force); }, wait);
   }
 
   var ro = null;
-  function observeSize(el) {
-    if (!ro || el.__urpppLgObserved) return;
-    el.__urpppLgObserved = true;
-    ro.observe(el);
-  }
-
   if (typeof ResizeObserver === 'function') {
     ro = new ResizeObserver(function (entries) {
-      entries.forEach(function (entry) {
-        var el = entry.target;
-        if (!applied.has(el)) return;
-        clearTimeout(resizeTimers.get(el));
-        resizeTimers.set(el, setTimeout(function () { apply(el); }, 140));
-      });
+      var changed = entries.some(function (e) { return applied.has(e.target); });
+      if (changed) schedule(180, true);
     });
   }
 
@@ -361,13 +366,18 @@
   function startObserve() {
     if (mo || typeof MutationObserver !== 'function') return;
     mo = new MutationObserver(function (records) {
+      // 只关心「有没有新元素进来」和「主题/暗色类名变化」，其余一律忽略，
+      // 否则站点每切一次 class 都会触发一次全量收集。
       for (var i = 0; i < records.length; i++) {
         var r = records[i];
-        if (r.type === 'attributes' && r.attributeName === 'class') { schedule(220); return; }
-        if (r.addedNodes && r.addedNodes.length) { schedule(260); return; }
+        if (r.type === 'childList' && r.addedNodes && r.addedNodes.length) { schedule(400); return; }
+        if (r.type === 'attributes' && (r.target === document.documentElement || r.target === document.body)) {
+          schedule(500);
+          return;
+        }
       }
     });
-    mo.observe(document.documentElement, {
+    mo.observe(document.body || document.documentElement, {
       childList: true,
       subtree: true,
       attributes: true,
@@ -375,75 +385,87 @@
     });
   }
 
-  window.addEventListener('resize', function () { schedule(240); }, { passive: true });
-  window.addEventListener('pageshow', function () { schedule(300); });
+  window.addEventListener('resize', function () { schedule(320, true); }, { passive: true });
+  window.addEventListener('pageshow', function () { schedule(400); });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) schedule(600);
+  });
 
   /* ------------------------------------------------------------ 设置界面 */
-  var SECTION_ID = 'urppp-lg-sec';
+  var SEC_ID = 'urppp-lg-sec';
+  var ROWS = [
+    { key: 'on', type: 'toggle', label: '边缘折射' },
+    { key: 'auto', type: 'toggle', label: '仅在液态玻璃主题下生效' },
+    { key: 'strength', type: 'range', label: '强度', min: 0, max: 100, step: 1 },
+    { key: 'blur', type: 'range', label: '模糊', min: 0, max: 20, step: 1 }
+  ];
 
   function ensureSection() {
     var panel = document.getElementById('urppp-settings-panel');
     if (!panel) return null;
-    var existed = panel.querySelector('#' + SECTION_ID);
-    if (existed) return existed;
+    if (panel.querySelector('#' + SEC_ID)) return panel.querySelector('#' + SEC_ID);
 
-    var body = panel.querySelector('.urppp-set-body') || panel;
+    var host0 = panel.querySelector('.urppp-set-pane[data-pane="theme"]') || panel.querySelector('.urppp-set-body') || panel;
     var sec = document.createElement('section');
     sec.className = 'urppp-set-sec';
-    sec.id = SECTION_ID;
-    sec.innerHTML = [
-      '<h3>液态玻璃</h3>',
-      '<div class="urppp-lg-row"><span>边缘折射</span><button type="button" class="urppp-set-btn ghost urppp-lg-toggle" data-k="on"></button></div>',
-      '<div class="urppp-lg-row"><span>仅在液态玻璃主题下生效</span><button type="button" class="urppp-set-btn ghost urppp-lg-toggle" data-k="auto"></button></div>',
-      '<label class="urppp-lg-slider">强度<input type="range" min="0" max="100" step="1" data-k="strength"></label>',
-      '<label class="urppp-lg-slider">模糊<input type="range" min="0" max="24" step="1" data-k="blur"></label>',
-      '<p class="urppp-set-tip urppp-lg-tip"></p>'
-    ].join('');
-    body.appendChild(sec);
-
-    sec.querySelectorAll('.urppp-lg-toggle').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var key = btn.getAttribute('data-k');
-        state[key] = !state[key];
-        kv.set(key, state[key]);
-        sync();
-        refresh();
-      });
-    });
-    sec.querySelectorAll('input[type=range]').forEach(function (input) {
-      input.addEventListener('input', function () {
-        var key = input.getAttribute('data-k');
-        state[key] = Number(input.value);
-        kv.set(key, state[key]);
-        sync();
-        schedule(120);
-      });
-    });
+    sec.id = SEC_ID;
+    sec.innerHTML = ROWS.map(function (row) {
+      if (row.type === 'toggle') {
+        return '<div class="urppp-lg-row"><span>' + row.label + '</span>' +
+          '<button type="button" class="urppp-set-btn ghost urppp-lg-toggle" data-lg-k="' + row.key + '"></button></div>';
+      }
+      return '<label class="urppp-lg-slider">' + row.label +
+        '<input type="range" min="' + row.min + '" max="' + row.max + '" step="' + row.step +
+        '" data-lg-k="' + row.key + '"></label>';
+    }).join('') + '<p class="urppp-set-tip urppp-lg-tip"></p>';
+    host0.appendChild(sec);
+    sync();
     return sec;
   }
 
   function sync() {
-    var sec = document.getElementById(SECTION_ID);
+    var sec = document.getElementById(SEC_ID);
     if (!sec) return;
     sec.querySelectorAll('.urppp-lg-toggle').forEach(function (btn) {
-      var key = btn.getAttribute('data-k');
+      var key = btn.getAttribute('data-lg-k');
       btn.textContent = state[key] ? '已开启' : '已关闭';
       btn.classList.toggle('ac', !!state[key]);
     });
     sec.querySelectorAll('input[type=range]').forEach(function (input) {
-      input.value = state[input.getAttribute('data-k')];
+      input.value = state[input.getAttribute('data-lg-k')];
     });
     var tip = sec.querySelector('.urppp-lg-tip');
     if (tip) {
       if (!supported) tip.textContent = '当前浏览器不支持把 SVG 滤镜用于 backdrop-filter（仅 Chromium 支持），折射不生效，玻璃保持磨砂。';
       else if (!state.auto && !themeActive()) tip.textContent = '已强制开启：当前主题没有声明液态玻璃材质，效果可能不协调。';
-      else tip.textContent = '边缘折射由脚本生成位移图实现，随窗口尺寸自动重算。';
+      else tip.textContent = '边缘折射由脚本生成位移图实现。同屏最多处理 ' + MAX_TARGETS + ' 个元素。';
     }
   }
 
+  // 事件委托：面板内容被主插件重渲染时，监听不会丢
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest && ev.target.closest('#' + SEC_ID + ' .urppp-lg-toggle');
+    if (!btn) return;
+    var key = btn.getAttribute('data-lg-k');
+    state[key] = !state[key];
+    kv.set(key, state[key]);
+    sync();
+    schedule(0, true);
+  }, true);
+
+  document.addEventListener('input', function (ev) {
+    var input = ev.target;
+    if (!input || !input.matches || !input.matches('#' + SEC_ID + ' input[type=range]')) return;
+    var key = input.getAttribute('data-lg-k');
+    state[key] = Number(input.value);
+    kv.set(key, state[key]);
+    sync();
+    schedule(220, true);
+  }, true);
+
   /* ---------------------------------------------------------------- 注册 */
-  function enable() { state.on = true; kv.set('on', true); sync(); refresh(); }
-  function disable() { state.on = false; kv.set('on', false); sync(); refresh(); }
+  function enable() { state.on = true; kv.set('on', true); sync(); schedule(0, true); }
+  function disable() { state.on = false; kv.set('on', false); sync(); schedule(0, true); }
 
   if (host) {
     try {
@@ -477,24 +499,24 @@
 
   window.__urpppLiquidGlass = {
     version: VERSION,
-    refresh: refresh,
+    refresh: function () { schedule(0, true); },
     enable: enable,
     disable: disable,
-    state: function () { return Object.assign({}, state, { supported: supported, applied: applied.size }); }
+    state: function () {
+      return Object.assign({}, state, { supported: supported, applied: applied.size, res: RES, max: MAX_TARGETS });
+    }
   };
 
   /* ------------------------------------------------------------ 启动 */
   function boot() {
     startObserve();
-    schedule(80);
-    // 设置面板是懒创建的，出现后再补上分区
-    var tries = 0;
-    var tick = function () {
-      tries += 1;
-      if (ensureSection()) { sync(); return; }
-      if (tries < 40) setTimeout(tick, 500);
-    };
-    setTimeout(tick, 800);
+    schedule(120);
+    // 设置面板是懒创建的：出现后再补分区，并用观察器兜住重渲染
+    var secTimer = setInterval(function () {
+      var sec = ensureSection();
+      if (sec) { clearInterval(secTimer); }
+    }, 600);
+    setTimeout(function () { clearInterval(secTimer); }, 30000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
