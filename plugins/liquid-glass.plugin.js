@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.2
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.3
  *
  * 架构（基于 Glisse 0kzh/glisse 光学渲染管线重构）：
  *  1. 主引擎（WebGL2 单通道光学着色器）：
@@ -26,7 +26,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.2';
+  var VERSION = '2.0.3';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -907,6 +907,7 @@
         velocity: 0,
         target: 0,
         side: 0, // 1 = 顶边向下拉长, -1 = 底边向上拉长
+        touching: false,
         releaseTimer: 0
       };
       elasticStates.set(scroller, st);
@@ -963,7 +964,7 @@
 
   function stepElastics(now) {
     if (!elasticStates.size) { lastElasticTime = now; return false; }
-    var dt = lastElasticTime ? clamp((now - lastElasticTime) / 1000, 0.001, 0.05) : 0.016;
+    var dt = lastElasticTime ? clamp((now - lastElasticTime) / 1000, 0.001, 0.1) : 0.016;
     lastElasticTime = now;
     var active = false;
 
@@ -973,11 +974,13 @@
         elasticStates.delete(scroller);
         return;
       }
+
       var pulling = st.target > 0.0001;
-      advanceSpring(st, dt, pulling ? 420 : 230, pulling ? 36 : 24);
+      // 拉扯紧跟手指/滚轮，松手后高刚度快回弹（约 160-200ms 干脆复位）
+      advanceSpring(st, dt, pulling ? 760 : 780, pulling ? 50 : 48);
       if (st.value < 0) { st.value = 0; st.velocity = 0; }
 
-      if (!pulling && st.value < 0.00035 && Math.abs(st.velocity) < 0.002) {
+      if (!pulling && st.value < 0.0008 && Math.abs(st.velocity) < 0.006) {
         st.value = 0;
         st.velocity = 0;
         st.pull = 0;
@@ -1004,10 +1007,11 @@
     var existing = elasticStates.get(scroller);
     // 反向滚动：立刻松手回弹，不阻滞正常滚动
     if (existing && ((existing.side > 0 && deltaY > 0) || (existing.side < 0 && deltaY < 0))) {
+      clearTimeout(existing.releaseTimer);
       existing.pull = 0;
       existing.target = 0;
-      clearTimeout(existing.releaseTimer);
-      wake(360);
+      existing.touching = false;
+      wake(240);
       return;
     }
 
@@ -1017,12 +1021,16 @@
     else if (atBottom && deltaY > 0) { side = -1; amount = deltaY; }
     else return;
 
+    // 忽略触控板末尾小惯性尾波，避免把回弹拖住
+    if (!isTouch && amount < 6) return;
+
     var wasEmpty = elasticStates.size === 0;
     var st = getElasticState(scroller, inner);
     if (st.side && st.side !== side) { st.pull = 0; st.value = 0; st.velocity = 0; }
     st.side = side;
-    st.pull = Math.min(900, st.pull + amount * (isTouch ? 1.15 : 0.72));
-    st.target = ELASTIC_MAX * (1 - 1 / (1 + st.pull / 240));
+    st.touching = !!isTouch;
+    st.pull = Math.min(720, st.pull + amount * (isTouch ? 1.15 : 0.9));
+    st.target = ELASTIC_MAX * (1 - 1 / (1 + st.pull / 220));
     if (wasEmpty) lastElasticTime = performance.now();
 
     if (!isTouch) {
@@ -1030,10 +1038,10 @@
       st.releaseTimer = setTimeout(function () {
         st.pull = 0;
         st.target = 0;
-        wake(420);
-      }, 95);
+        wake(260);
+      }, 42);
     }
-    wake(360);
+    wake(260);
   }
 
   var touchTrack = null;
@@ -1425,7 +1433,7 @@
     var releaseTouch = function () {
       if (!touchTrack) return;
       var st = elasticStates.get(touchTrack.scroller);
-      if (st) { st.pull = 0; st.target = 0; wake(420); }
+      if (st) { st.touching = false; st.pull = 0; st.target = 0; wake(280); }
       touchTrack = null;
     };
     window.addEventListener('touchend', releaseTouch, { capture: true, passive: true });
