@@ -24,11 +24,11 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.3";
+  var VERSION = "1.0.4";
 
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
   var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
-  var MAX_TARGETS = lowEnd ? 4 : 7;
+  var MAX_TARGETS = lowEnd ? 4 : 6;
   var MAX_AREA = 1200000;           // 单个元素最大面积（CSS px²）
   var BIG_AREA = 320000;            // 超过这个面积用更低的位移图分辨率
   var MIN_GAP = 700;                // 两次 refresh 的最小间隔
@@ -59,7 +59,7 @@
     on: bool('on', true),
     auto: bool('auto', true),
     strength: num('strength', 60),
-    blur: num('blur', 8),
+    blur: num('blur', 4),
     clear: bool('clear', false)
   };
 
@@ -199,35 +199,19 @@
       return n;
     }
 
-    var blur = document.createElementNS(NS, 'feGaussianBlur');
-    blur.setAttribute('in', 'SourceGraphic');
-    blur.setAttribute('stdDeviation', String(state.blur));
-    blur.setAttribute('result', 'src');
-
-    var sharp = document.createElementNS(NS, 'feComposite');
-    sharp.setAttribute('in', 'SourceGraphic');
-    sharp.setAttribute('in2', 'rim');
-    sharp.setAttribute('operator', 'in');
-    sharp.setAttribute('result', 'sharpRim');
-
-    var merge = document.createElementNS(NS, 'feComposite');
-    merge.setAttribute('in', 'sharpRim');
-    merge.setAttribute('in2', 'src');
-    merge.setAttribute('operator', 'over');
-    merge.setAttribute('result', 'glass');
-
+    /*
+     * 这里刻意不做 feGaussianBlur：大半径的高斯在 SVG 滤镜链里逐像素跑，
+     * 一屏几张卡片就能把主线程拖住。模糊改由 CSS 链的 blur() 交给合成器，
+     * 位移之后的轻微模糊在观感上没有差别，成本低一个量级。
+     */
     var dm = document.createElementNS(NS, 'feDisplacementMap');
-    dm.setAttribute('in', 'glass');
+    dm.setAttribute('in', 'SourceGraphic');
     dm.setAttribute('in2', 'map');
     dm.setAttribute('scale', String(map.scale));
     dm.setAttribute('xChannelSelector', 'R');
     dm.setAttribute('yChannelSelector', 'G');
 
     f.appendChild(image(map.map, 'map'));
-    f.appendChild(image(map.rim, 'rim'));
-    f.appendChild(blur);
-    f.appendChild(sharp);
-    f.appendChild(merge);
     f.appendChild(dm);
     ensureDefs().appendChild(f);
     return id;
@@ -240,11 +224,16 @@
     '#urppp-clean-root .uc-card',
     '#urppp-settings-panel.open',
     '#urppp-clean-root .uc-top',
+    '#urppp-clean-root .uc-svc',
+    '#urppp-clean-root .uc-tabbar',
     '.modal-content',
     '.widget-box',
     '.urppp-card',
     '.urppp-stat-card',
+    '.urppp-db-card',
+    '.urppp-db-panel',
     '.panel',
+    '.profile-user-info',
     '.infobox'
   ];
 
@@ -276,7 +265,9 @@
         }
       }
     }
-    return out;
+    // 面积大的优先：小格子挂了也看不出折射，却同样吃每帧成本
+    out.sort(function (a, b) { return b.w * b.h - a.w * a.h; });
+    return out.slice(0, MAX_TARGETS);
   }
 
   var applied = new Map();   // el -> filterId
@@ -295,7 +286,7 @@
     }
     var id = installFilter(el, item.w, item.h, radius, item.big ? 0.28 : RES);
     // 弹窗的模糊压小一点，否则折射被糊掉
-    var blurPx = el.classList.contains('uc-modal') ? Math.min(state.blur, 4) : state.blur;
+    var blurPx = el.classList.contains('uc-modal') ? Math.min(state.blur, 3) : state.blur;
     var chain = 'url(#' + id + ') blur(' + blurPx + 'px) saturate(1.3) brightness(1.02)';
     try {
       el.style.setProperty('-webkit-backdrop-filter', chain, 'important');
