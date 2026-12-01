@@ -1,258 +1,342 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass）
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.0
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
- * 本主题只负责「材质的静态层」：底色、透明度、描边、圆角、模糊、字色。
- * 边缘折射（SDF 位移图 + feDisplacementMap）需要脚本，由配套插件
- * liquid-glass-refract 完成。插件未安装时，本主题退化为磨砂玻璃，
- * 观感完整、可用。
- *
- * 约定（改本文件前务必读）：
- *  1. backdrop-filter 一律不带 !important。插件要以内联 !important 覆盖它，
- *     这里若也标 !important，两者会打架且结果不可控。
- *  2. 玻璃表面不使用 opacity 动画。祖先元素带 opacity < 1 时 Chromium 会让
- *     backdrop-filter 采样失效（实测），卡片入场动画只能用 transform。
- *  3. --lg-* 是材质参数，插件启动时从这里读默认值，改这里等于改插件的初始值。
+ * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
+ *  1. 本主题提供完整的静态材质层（Apple 蓝白与深灰基调、动态种子色联动、
+ *     磨砂兜底、语义色、A~I 全控件覆盖与防叠玻璃层级）。未装插件时直接可用。
+ *  2. 配套插件 liquid-glass-refract 挂载后，为带自定义背景的玻璃表面写入
+ *     data-lg-drawn="whole"，由共享 WebGL2 单通道光学着色器接管斜面折射、
+ *     7 采样平滑色散、Mipmap 9-tap 高斯柔化与双源定向高光边缘；无自定义背景
+ *     时保留本主题纯色底与磨砂，并为悬浮层补上灰度双通道 SVG 折射。
+ *  3. 严格防叠玻璃：卡片内部的标题栏、子格、指标块与纯文字标签使用轻量
+ *     --lg-within 或透明底，不叠第二层 backdrop-filter，不给纯文字加框。
+ *  4. 严格不覆盖 .uc-modal / #urppp-settings-panel 的隐藏态 opacity 与居中
+ *     transform；不给全屏遮罩层加模糊，避免滚动掉帧与弹窗发糊。
  * ========================================================================== */
 
-/* ---------- 1. 材质参数 ---------- */
+/* ---------- 1. 材质与色板变量（亮色 · 类 Apple 简约白） ---------- */
 html[data-urppp-skin="liquid-glass"]{
   --radius:20px!important;
   --radius-sm:12px!important;
   --bg:#F5F5F7!important;
-  /* 主脚本的 .page-content .widget-box 规则权重高于主题，卡片底色实际取的是 --surface，
-     所以玻璃底色必须写在这里才生效。简约白下就是白玻璃，染色只在动态配色下发生。 */
-  --surface:rgba(255,255,255,.34)!important;
-  --input-bg:rgba(255,255,255,.72)!important;
+  --surface:var(--lg-glass)!important;
+  --input-bg:rgba(255,255,255,.64)!important;
   --text:#1D1D1F!important;
-  --text-secondary:#6E6E73!important;
-  --text-muted:#8E8E93!important;
+  --text-secondary:rgba(29,29,31,.68)!important;
+  --text-muted:rgba(29,29,31,.48)!important;
   --border:rgba(0,0,0,.08)!important;
   --border-focus:var(--urppp-accent,#0071E3)!important;
-  /* 主色跟随种子色：用户选什么颜色，玻璃就染什么色，按钮也一并用它 */
   --primary:var(--urppp-accent,#0071E3)!important;
   --primary-hover:var(--urppp-accent-hover,#0077ED)!important;
-  --ring:var(--urppp-accent-ring,rgba(43,35,30,.16))!important;
-  --success:#4F7A5A!important;
-  --danger:#A2503F!important;
-  --warning:#A2762F!important;
-  --info:#4A6E86!important;
-  --shadow:0 12px 32px -18px rgba(0,0,0,.22)!important;
+  --primary-foreground:#FFFFFF!important;
+  --ring:var(--urppp-accent-ring,rgba(0,113,227,.22))!important;
+  --success:#34C759!important;
+  --danger:#FF3B30!important;
+  --warning:#FF9500!important;
+  --info:#007AFF!important;
+  --shadow:0 12px 32px -18px rgba(15,23,42,.20),0 2px 6px rgba(15,23,42,.06)!important;
 
-  /* 玻璃材质：底色由主色染，避免整片泛白 */
-  --lg-tint:rgba(255,255,255,.34);
-  --lg-tint-soft:rgba(255,255,255,.28);
-  --lg-tint-strong:rgba(255,255,255,.62);
-  /* 弹窗同样是玻璃，只是模糊更浅 */
-  --lg-tint-modal:rgba(255,255,255,.62);
-  --lg-rim:rgba(255,255,255,.86);
-  /* 内容区遮罩：正文直接压在照片上会看不清，这层保证可读又不挡死 */
-  --lg-scrim:rgba(245,245,247,.72);
-  /* 覆盖在面板之上的子面板必须接近不透明，否则下层列表会透上来 */
-  --lg-panel:rgba(250,250,252,.72);
-  --lg-blur:10px;
-  --lg-blur-modal:1px;   /* 弹窗模糊更浅，折射更明显 */
-  --lg-sat:1.55;
-  --lg-bright:1.02;
-  --lg-refract:68;   /* 0-100，插件读取后作为强度初值 */
-  --lg-bevel:26;     /* 折射带宽度（px） */
+  /* Glisse 光学材质 Token（插件直接读取） */
+  --lg-refract:1;
+  --lg-glass:rgba(255,255,255,.52);
+  --lg-glass-soft:rgba(255,255,255,.42);
+  --lg-glass-modal:rgba(255,255,255,.58);
+  --lg-glass-panel:rgba(250,250,252,.72);
+  --lg-subpanel-solid:#F8F8FA;
+  --lg-within:rgba(0,0,0,.048);
+  --lg-within-hover:rgba(0,0,0,.085);
+  --lg-edge:rgba(0,0,0,.08);
+  --lg-rim:rgba(255,255,255,.76);
+  --lg-scrim:rgba(245,245,247,.64);
+  --lg-blur:14px;
+  --lg-blur-modal:2px;
+  --lg-sat:1.60;
+  --lg-gain:1.02;
+  --lg-glass-depth:0.28;
+  --lg-glass-bend:1.85;
+  --lg-glass-dispersion:0.72;
+  --lg-rim-shine:0.44;
+  color-scheme:light;
 }
 
+/* ---------- 1b. 暗色模式（中性 Apple 深灰，无紫块/渐变） ---------- */
 html[data-urppp-skin="liquid-glass"].urppp-theme-dark,
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
   --bg:#1C1C1E!important;
-  --surface:rgba(30,34,42,.50)!important;
-  --input-bg:rgba(255,255,255,.08)!important;
+  --surface:var(--lg-glass)!important;
+  --input-bg:rgba(255,255,255,.09)!important;
   --text:#F5F5F7!important;
-  --text-secondary:#A1A1A6!important;
-  --text-muted:#7C7C82!important;
-  --border:rgba(255,255,255,.12)!important;
+  --text-secondary:rgba(235,235,245,.66)!important;
+  --text-muted:rgba(235,235,245,.46)!important;
+  --border:rgba(255,255,255,.11)!important;
   --border-focus:var(--urppp-accent,#0A84FF)!important;
   --primary:var(--urppp-accent,#0A84FF)!important;
   --primary-hover:var(--urppp-accent-hover,#409CFF)!important;
-  --ring:var(--urppp-accent-ring,rgba(255,255,255,.16))!important;
-  --success:#8FB79A!important;
-  --danger:#D68D7C!important;
-  --warning:#D6B173!important;
-  --info:#8FB0C6!important;
-  --shadow:0 18px 44px -22px rgba(0,0,0,.66)!important;
+  --primary-foreground:#FFFFFF!important;
+  --ring:var(--urppp-accent-ring,rgba(10,132,255,.28))!important;
+  --success:#30D158!important;
+  --danger:#FF453A!important;
+  --warning:#FF9F0A!important;
+  --info:#0A84FF!important;
+  --shadow:0 18px 44px -20px rgba(0,0,0,.62),0 2px 8px rgba(0,0,0,.32)!important;
 
-  --lg-tint:rgba(255,255,255,.10);
-  --lg-tint-soft:rgba(255,255,255,.06);
-  --lg-tint-strong:rgba(255,255,255,.14);
-  --lg-tint-modal:rgba(24,27,34,.44);
-  --lg-rim:rgba(255,255,255,.16);
-  --lg-scrim:rgba(28,28,30,.72);
-  --lg-panel:rgba(28,28,30,.97);
-  --lg-scrim:color-mix(in srgb,var(--primary) 8%,rgba(20,23,30,.58));
-  --lg-bright:1.16;
+  --lg-glass:rgba(38,38,42,.54);
+  --lg-glass-soft:rgba(28,28,32,.50);
+  --lg-glass-modal:rgba(34,34,38,.58);
+  --lg-glass-panel:rgba(30,30,34,.74);
+  --lg-subpanel-solid:#1A1A1E;
+  --lg-within:rgba(255,255,255,.075);
+  --lg-within-hover:rgba(255,255,255,.13);
+  --lg-edge:rgba(255,255,255,.11);
+  --lg-rim:rgba(255,255,255,.18);
+  --lg-scrim:rgba(24,24,28,.66);
+  --lg-gain:1.08;
+  --lg-rim-shine:0.28;
+  color-scheme:dark;
 }
 
-/* 动态配色（简约白之外的配色模式）：只有这个模式才用种子色染玻璃，简约白保持中性白，避免整片偏蓝。 */
+/* ---------- 1c. 动态配色（仅在动态配色模式下混入种子色） ---------- */
 html[data-urppp-skin="liquid-glass"].urppp-theme-scu-red{
   --bg:color-mix(in srgb,var(--primary) 6%,#F5F5F7)!important;
-  --surface:color-mix(in srgb,var(--primary) 10%,rgba(255,255,255,.62))!important;
-  --lg-tint:color-mix(in srgb,var(--primary) 16%,rgba(255,255,255,.38));
-  --lg-tint-soft:color-mix(in srgb,var(--primary) 12%,rgba(255,255,255,.30));
-  --lg-tint-strong:color-mix(in srgb,var(--primary) 6%,rgba(255,255,255,.70));
-  --lg-tint-modal:color-mix(in srgb,var(--primary) 10%,rgba(255,255,255,.40));
-  --lg-scrim:color-mix(in srgb,var(--primary) 4%,rgba(252,249,245,.60));
+  --lg-glass:color-mix(in srgb,var(--primary) 13%,rgba(255,255,255,.48));
+  --lg-glass-soft:color-mix(in srgb,var(--primary) 10%,rgba(255,255,255,.40));
+  --lg-glass-modal:color-mix(in srgb,var(--primary) 11%,rgba(255,255,255,.54));
+  --lg-glass-panel:color-mix(in srgb,var(--primary) 9%,rgba(250,250,252,.72));
+  --lg-subpanel-solid:color-mix(in srgb,var(--primary) 5%,#F8F8FA);
+  --lg-scrim:color-mix(in srgb,var(--primary) 5%,rgba(245,245,247,.64));
 }
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"].urppp-theme-scu-red{
   --bg:color-mix(in srgb,var(--primary) 10%,#1C1C1E)!important;
-  --surface:color-mix(in srgb,var(--primary) 14%,rgba(255,255,255,.10))!important;
-  --lg-tint:color-mix(in srgb,var(--primary) 16%,rgba(255,255,255,.06));
-  --lg-tint-soft:color-mix(in srgb,var(--primary) 10%,rgba(255,255,255,.04));
-  --lg-tint-strong:color-mix(in srgb,var(--primary) 12%,rgba(255,255,255,.06));
-  --lg-tint-modal:color-mix(in srgb,var(--primary) 12%,rgba(24,27,34,.44));
+  --lg-glass:color-mix(in srgb,var(--primary) 16%,rgba(34,34,40,.52));
+  --lg-glass-soft:color-mix(in srgb,var(--primary) 12%,rgba(26,26,32,.48));
+  --lg-glass-modal:color-mix(in srgb,var(--primary) 14%,rgba(30,30,36,.56));
+  --lg-glass-panel:color-mix(in srgb,var(--primary) 12%,rgba(28,28,34,.74));
+  --lg-subpanel-solid:color-mix(in srgb,var(--primary) 8%,#1A1A1E);
+  --lg-scrim:color-mix(in srgb,var(--primary) 9%,rgba(22,22,28,.66));
 }
 
-/* 透明模式：去掉染色的底色，只留边缘折射与描边。插件设置里的「透明」开关会挂这个类。 */
+/* ---------- 1d. 晶透透明模式（插件开关挂 urppp-lg-clear，完全无染色） ---------- */
 html[data-urppp-skin="liquid-glass"].urppp-lg-clear{
-  --lg-tint:rgba(255,255,255,.04);
-  --lg-tint-soft:rgba(255,255,255,.02);
-  --lg-tint-strong:rgba(255,255,255,.10);
-  --lg-tint-modal:rgba(255,255,255,.06);
-  --surface:color-mix(in srgb,var(--primary) 2%,rgba(255,255,255,.05))!important;
+  --lg-glass:rgba(255,255,255,.08);
+  --lg-glass-soft:rgba(255,255,255,.06);
+  --lg-glass-modal:rgba(255,255,255,.16);
+  --lg-glass-panel:rgba(255,255,255,.22);
+  --lg-rim-shine:0.60;
 }
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"].urppp-lg-clear{
-  --lg-tint:rgba(255,255,255,.03);
-  --lg-tint-soft:rgba(255,255,255,.015);
-  --lg-tint-strong:rgba(255,255,255,.07);
-  --lg-tint-modal:rgba(0,0,0,.10);
-  --surface:color-mix(in srgb,var(--primary) 2%,rgba(10,12,16,.10))!important;
+  --lg-glass:rgba(255,255,255,.05);
+  --lg-glass-soft:rgba(255,255,255,.04);
+  --lg-glass-modal:rgba(20,22,28,.24);
+  --lg-glass-panel:rgba(20,22,28,.30);
+  --lg-rim-shine:0.42;
 }
 
-/* ---------- 2. 页面骨架 ---------- */
+/* ---------- 2. 页面骨架（纯色底 / 自定义背景透出） ---------- */
 html[data-urppp-skin="liquid-glass"] body{
   background-color:var(--bg)!important;
   background-image:none!important;
   color:var(--text)!important;
 }
-html[data-urppp-skin="liquid-glass"].urppp-theme-dark body,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] body{
-  background-color:var(--bg)!important;
+html[data-urppp-skin="liquid-glass"] .main-container,
+html[data-urppp-skin="liquid-glass"] .main-container::before,
+html[data-urppp-skin="liquid-glass"] .main-content,
+html[data-urppp-skin="liquid-glass"] .main-content-inner{
+  background:transparent!important;
   background-image:none!important;
 }
-/* 内容容器不能全透明：正文与表格直接压在背景照片上时完全读不清。
-   这里给一层很淡的遮罩，既能看清字，也不至于把背景挡死。 */
-html[data-urppp-skin="liquid-glass"] .main-container,
-html[data-urppp-skin="liquid-glass"] .main-content,
-html[data-urppp-skin="liquid-glass"] .main-content-inner,
+/* 主站传统页面在开启自定义背景时保留一层轻量遮罩，保证散落表格/文字可读 */
 html[data-urppp-skin="liquid-glass"] .page-content,
 html[data-urppp-skin="liquid-glass"] #page-content-template{
   background:transparent!important;
   background-image:none!important;
 }
-html[data-urppp-skin="liquid-glass"] .page-content,
-html[data-urppp-skin="liquid-glass"] #page-content-template{
+html.urppp-custom-bg[data-urppp-skin="liquid-glass"] .page-content,
+html.urppp-custom-bg[data-urppp-skin="liquid-glass"] #page-content-template{
   background:var(--lg-scrim)!important;
   border-radius:var(--radius)!important;
 }
+/* 未开自定义背景时清爽模式必须用 --bg 盖住底层首页；开启自定义背景后由 ::before 承担背景 */
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root{
   background:var(--bg)!important;
+  background-image:none!important;
   color:var(--text)!important;
 }
-/* 只有用户开了自定义背景，清爽层才让出底色；否则站点首页会从底下透上来 */
 html.urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root{
   background:transparent!important;
 }
 
-/* 表面通用：磨砂底 + 描边。backdrop-filter 不带 !important（见文件头约定 1） */
+/* ---------- 3. 顶层玻璃容器（卡片 / 面板 / 弹窗） ---------- */
 html[data-urppp-skin="liquid-glass"] .widget-box,
 html[data-urppp-skin="liquid-glass"] .panel,
 html[data-urppp-skin="liquid-glass"] .well,
-html[data-urppp-skin="liquid-glass"] .modal-content,
 html[data-urppp-skin="liquid-glass"] .thumbnail,
+html[data-urppp-skin="liquid-glass"] .infobox,
+html[data-urppp-skin="liquid-glass"] .profile-user-info,
 html[data-urppp-skin="liquid-glass"] .urppp-card,
 html[data-urppp-skin="liquid-glass"] .urppp-stat-card,
 html[data-urppp-skin="liquid-glass"] .urppp-db-card,
 html[data-urppp-skin="liquid-glass"] .urppp-db-panel,
 html[data-urppp-skin="liquid-glass"] #urppp-dashboard .urppp-card,
-html[data-urppp-skin="liquid-glass"] .infobox,
-html[data-urppp-skin="liquid-glass"] .infobox-container .infobox,
-html[data-urppp-skin="liquid-glass"] .profile-user-info,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-top,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-tabbar,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-pane,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root #uc-score-wrap,
-html[data-urppp-skin="liquid-glass"] #urppp-nav-clean,
-html[data-urppp-skin="liquid-glass"] #urppp-nav-cal{
-  background:var(--lg-tint)!important;
-  border:1px solid var(--lg-rim)!important;
+html[data-urppp-skin="liquid-glass"] #urppp-confirm,
+html[data-urppp-skin="liquid-glass"] #urppp-dl-progress,
+html[data-urppp-skin="liquid-glass"] #urppp-toast{
+  background:var(--lg-glass)!important;
+  border:1px solid var(--lg-edge)!important;
   border-radius:var(--radius)!important;
-  box-shadow:var(--shadow),0 0 0 1px rgba(58,44,34,.07),inset 0 1px 0 rgba(255,255,255,.60)!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
-  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
-}
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .widget-box,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .panel,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .well,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .modal-content,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .urppp-card,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .urppp-stat-card,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .urppp-db-card,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .urppp-db-panel,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-settings-panel,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-top,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-tabbar,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-pane{
-  box-shadow:var(--shadow),0 0 0 1px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.10)!important;
+  box-shadow:var(--shadow),inset 0 1px 0 var(--lg-rim)!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
 }
 
-/* 弹窗：模糊更小，折射更明显 */
+/* 弹窗层：使用独立的低模糊 --lg-blur-modal，突出液态玻璃边缘折射 */
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal.open{
-  background:var(--lg-tint-modal)!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
-  backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog,
+html[data-urppp-skin="liquid-glass"] .modal-content{
+  background:var(--lg-glass-modal)!important;
+  border:1px solid var(--lg-edge)!important;
+  border-radius:var(--radius)!important;
+  box-shadow:var(--shadow),inset 0 1px 0 var(--lg-rim)!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+  backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+}
+/* 移动端全屏弹窗保持贴边无圆角 */
+@media (max-width:768px){
+  html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal{border-radius:0!important;}
 }
 
-/* 卡片头部不叠第二层玻璃 */
+/* 设置面板：外壳采用半透明玻璃，滚动容器在其内部，不触发外壳重绘 */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel{
+  background:var(--lg-glass-panel)!important;
+  border:1px solid var(--lg-edge)!important;
+  border-radius:var(--radius)!important;
+  box-shadow:var(--shadow),inset 0 1px 0 var(--lg-rim)!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+}
+/* 设置二级页（商店/辅助插件子面板）：近不透明实底，绝不透出底层一级菜单 */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-subpanel,
+html[data-urppp-skin="liquid-glass"] #urpppp-subpanel{
+  background:var(--lg-subpanel-solid)!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+
+/* 遮罩层：绝不挂全屏 backdrop-filter（消除掉帧与弹窗二次发糊） */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-mask,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-mask.open,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-mask,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-mask.open,
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-overlay{
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+  background:rgba(15,23,42,.26)!important;
+}
+html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-settings-mask.open,
+html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-mask.open,
+html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-overlay{
+  background:rgba(0,0,0,.46)!important;
+}
+
+/* 顶栏 / 侧栏 / 底部导航：贴边玻璃条（无圆角溢出） */
+html[data-urppp-skin="liquid-glass"] #navbar,
+html[data-urppp-skin="liquid-glass"] .navbar,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-top{
+  background:var(--lg-glass-soft)!important;
+  border-radius:0!important;
+  border-bottom:1px solid var(--lg-edge)!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+}
+html[data-urppp-skin="liquid-glass"] #sidebar,
+html[data-urppp-skin="liquid-glass"] .sidebar{
+  background:var(--lg-glass-soft)!important;
+  border-radius:0!important;
+  border-right:1px solid var(--lg-edge)!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+}
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-tabbar{
+  background:var(--lg-glass-soft)!important;
+  border-radius:0!important;
+  border-top:1px solid var(--lg-edge)!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-gain));
+}
+
+/* ---------- 3b. WebGL2 插件接管层（Glisse data-lg-drawn 协议） ---------- */
+html[data-urppp-skin="liquid-glass"] [data-lg-drawn="whole"]{
+  isolation:isolate!important;
+  background:transparent!important;
+  border-color:transparent!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html[data-urppp-skin="liquid-glass"] [data-lg-drawn="whole"]:not(.uc-top):not(#navbar):not(#sidebar):not(.uc-tabbar){
+  box-shadow:var(--shadow)!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-drawn{
+  position:absolute!important;
+  z-index:-1!important;
+  border-radius:inherit!important;
+  overflow:hidden!important;
+  pointer-events:none!important;
+  opacity:1!important;
+  animation:none!important;
+  transform-origin:0 0!important;
+  display:block!important;
+  margin:0!important;
+  padding:0!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-drawn>canvas{
+  display:block!important;
+  width:100%!important;
+  height:100%!important;
+  border-radius:inherit!important;
+}
+
+/* ---------- 4. 卡片内部子层（严禁叠第二层玻璃） ---------- */
 html[data-urppp-skin="liquid-glass"] .widget-header,
 html[data-urppp-skin="liquid-glass"] .panel-heading,
 html[data-urppp-skin="liquid-glass"] .urppp-card-header,
 html[data-urppp-skin="liquid-glass"] .modal-header,
 html[data-urppp-skin="liquid-glass"] .page-header,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-hd{
-  background:var(--lg-tint-soft)!important;
-  border-bottom:1px solid color-mix(in srgb,var(--text) 10%,transparent)!important;
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-hd,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-hd,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-head,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tabs,
+html[data-urppp-skin="liquid-glass"] #sidebar.urppp-clean-sidebar #urppp-mobile-user,
+html[data-urppp-skin="liquid-glass"] #sidebar.urppp-clean-sidebar .urppp-mobile-quick{
+  background:transparent!important;
+  border-bottom:1px solid var(--border)!important;
   color:var(--text)!important;
-  -webkit-backdrop-filter:blur(6px) saturate(var(--lg-sat));
-  backdrop-filter:blur(6px) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html[data-urppp-skin="liquid-glass"] #sidebar.urppp-clean-sidebar .urppp-mobile-tool-button,
+html[data-urppp-skin="liquid-glass"] #sidebar.urppp-clean-sidebar .urppp-mobile-user-action,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-fields{
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
 }
 html[data-urppp-skin="liquid-glass"] .widget-main,
 html[data-urppp-skin="liquid-glass"] .panel-body,
 html[data-urppp-skin="liquid-glass"] .urppp-card-body,
-html[data-urppp-skin="liquid-glass"] .modal-body{background:transparent!important;color:var(--text)!important;}
-
-/* ---------- 3. 顶栏与侧栏 ---------- */
-/* 顶栏与侧栏也要玻璃，只是模糊比卡片更小：这两块面积大，
-   半径给 6px 就够观感，再大滚动时每帧重采样的代价就起来了。
-   它们不参与插件的位移折射（面积大、位移看不出）。 */
-html[data-urppp-skin="liquid-glass"] #navbar,
-html[data-urppp-skin="liquid-glass"] .navbar{
-  background:var(--lg-tint-soft)!important;
-  border-bottom:1px solid var(--lg-rim)!important;
-  box-shadow:none!important;
-  -webkit-backdrop-filter:blur(6px) saturate(var(--lg-sat));
-  backdrop-filter:blur(6px) saturate(var(--lg-sat));
+html[data-urppp-skin="liquid-glass"] .modal-body,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-bd,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd{
+  background:transparent!important;
+  color:var(--text)!important;
 }
-html[data-urppp-skin="liquid-glass"] #sidebar,
-html[data-urppp-skin="liquid-glass"] .sidebar{
-  background:var(--lg-tint-soft)!important;
-  border-right:1px solid var(--lg-rim)!important;
-  box-shadow:none!important;
-  -webkit-backdrop-filter:blur(6px) saturate(var(--lg-sat));
-  backdrop-filter:blur(6px) saturate(var(--lg-sat));
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-ft{
+  background:var(--lg-within)!important;
+  border-top:1px solid var(--border)!important;
 }
 html[data-urppp-skin="liquid-glass"] .ace-nav>li>a,
-html[data-urppp-skin="liquid-glass"] .nav-user-photo,
 html[data-urppp-skin="liquid-glass"] .header .right_top_oper .btn,
 html[data-urppp-skin="liquid-glass"] .breadcrumbs{
   background:transparent!important;
@@ -261,69 +345,78 @@ html[data-urppp-skin="liquid-glass"] .breadcrumbs{
   box-shadow:none!important;
 }
 
-/* ---------- 4. 按钮 ---------- */
-html[data-urppp-skin="liquid-glass"] .btn,
-html[data-urppp-skin="liquid-glass"] a.btn,
-html[data-urppp-skin="liquid-glass"] button.btn,
+/* ---------- 5. 按钮 ---------- */
+html[data-urppp-skin="liquid-glass"] .btn:not(.urppp-skin-apply),
+html[data-urppp-skin="liquid-glass"] a.btn:not(.urppp-skin-apply),
+html[data-urppp-skin="liquid-glass"] button.btn:not(.urppp-skin-apply),
 html[data-urppp-skin="liquid-glass"] #urppp-root .ubtn,
 html[data-urppp-skin="liquid-glass"] #urppp-root .ut button,
 html[data-urppp-skin="liquid-glass"] #urppp-nav-clean,
 html[data-urppp-skin="liquid-glass"] #urppp-nav-cal,
-html[data-urppp-skin="liquid-glass"] .btn-default,
-html[data-urppp-skin="liquid-glass"] .btn-white,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn{
-  background:rgba(255,255,255,.34)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   color:var(--text)!important;
   border-radius:var(--radius-sm)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 1px 2px rgba(50,38,28,.08)!important;
-  transition:transform .16s ease,background .16s ease!important;
+  box-shadow:none!important;
+  transition:background .16s ease,border-color .16s ease,transform .16s ease!important;
 }
-html[data-urppp-skin="liquid-glass"] .btn-primary,
-html[data-urppp-skin="liquid-glass"] .btn-info,
-html[data-urppp-skin="liquid-glass"] .btn-success,
+html[data-urppp-skin="liquid-glass"] .btn:not(.urppp-skin-apply):hover,
+html[data-urppp-skin="liquid-glass"] #urppp-nav-clean:hover,
+html[data-urppp-skin="liquid-glass"] #urppp-nav-cal:hover,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn:hover,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn:hover{
+  background:var(--lg-within-hover)!important;
+}
+html[data-urppp-skin="liquid-glass"] .btn-primary:not(.btn-app),
+html[data-urppp-skin="liquid-glass"] .btn-info:not(.btn-app),
 html[data-urppp-skin="liquid-glass"] #urppp-root .ubtn,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn.primary,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn:not(.ghost){
   background:var(--primary)!important;
   border-color:transparent!important;
-  color:var(--surface-solid,#FFF9F3)!important;
-  box-shadow:0 10px 22px -14px rgba(38,28,20,.9)!important;
+  color:#FFFFFF!important;
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--primary) 70%,transparent)!important;
 }
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .btn-primary,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .btn-info,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn.primary,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn:not(.ghost){
-  color:#1A1C21!important;
-}
-html[data-urppp-skin="liquid-glass"] .btn:hover,
-html[data-urppp-skin="liquid-glass"] .btn-app:hover,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn:hover{
-  background:rgba(255,255,255,.52)!important;
-  transform:translateY(-1px)!important;
-}
-html[data-urppp-skin="liquid-glass"] .btn-primary:hover,
-html[data-urppp-skin="liquid-glass"] .btn-info:hover,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn.primary:hover{
+html[data-urppp-skin="liquid-glass"] .btn-primary:not(.btn-app):hover,
+html[data-urppp-skin="liquid-glass"] .btn-info:not(.btn-app):hover,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn.primary:hover,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn:not(.ghost):hover{
   background:var(--primary-hover)!important;
+  color:#FFFFFF!important;
+}
+html[data-urppp-skin="liquid-glass"] .btn-danger:not(.btn-app){
+  background:var(--danger)!important;
+  border-color:transparent!important;
+  color:#FFFFFF!important;
+}
+html[data-urppp-skin="liquid-glass"] .btn-success:not(.btn-app){
+  background:var(--success)!important;
+  border-color:transparent!important;
+  color:#FFFFFF!important;
 }
 html[data-urppp-skin="liquid-glass"] .btn-app,
 html[data-urppp-skin="liquid-glass"] a.btn-app,
-html[data-urppp-skin="liquid-glass"] button.btn-app,
-html[data-urppp-skin="liquid-glass"] #urppp-dashboard .btn-app,
-html[data-urppp-skin="liquid-glass"] #personalApplication .btn-app{
-  background:rgba(255,255,255,.30)!important;
-  border:1px solid var(--lg-rim)!important;
+html[data-urppp-skin="liquid-glass"] button.btn-app{
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   color:var(--text)!important;
   border-radius:16px!important;
   box-shadow:none!important;
 }
+html[data-urppp-skin="liquid-glass"] .btn-app:hover{
+  background:var(--lg-within-hover)!important;
+  transform:translateY(-1px)!important;
+}
 html[data-urppp-skin="liquid-glass"] button:disabled,
 html[data-urppp-skin="liquid-glass"] .btn.disabled,
-html[data-urppp-skin="liquid-glass"] .urppp-theme-disabled{opacity:.45!important;box-shadow:none!important;}
+html[data-urppp-skin="liquid-glass"] .urppp-theme-disabled{
+  opacity:.42!important;
+  box-shadow:none!important;
+}
 
-/* ---------- 5. 表单 ---------- */
+/* ---------- 6. 表单与下拉 ---------- */
 html[data-urppp-skin="liquid-glass"] .form-control,
 html[data-urppp-skin="liquid-glass"] input[type="text"],
 html[data-urppp-skin="liquid-glass"] input[type="search"],
@@ -337,10 +430,10 @@ html[data-urppp-skin="liquid-glass"] textarea,
 html[data-urppp-skin="liquid-glass"] .chosen-container-single .chosen-single,
 html[data-urppp-skin="liquid-glass"] .chosen-container-multi .chosen-choices{
   background:var(--input-bg)!important;
-  border:1px solid var(--lg-rim)!important;
+  border:1px solid var(--lg-edge)!important;
   color:var(--text)!important;
   border-radius:var(--radius-sm)!important;
-  box-shadow:inset 0 1px 2px rgba(50,38,28,.06)!important;
+  box-shadow:none!important;
 }
 html[data-urppp-skin="liquid-glass"] input::placeholder,
 html[data-urppp-skin="liquid-glass"] textarea::placeholder{color:var(--text-muted)!important;}
@@ -355,156 +448,66 @@ html[data-urppp-skin="liquid-glass"] .form-control:focus{
 html[data-urppp-skin="liquid-glass"] #form-search .nav-search-input,
 html[data-urppp-skin="liquid-glass"] #search-input,
 html[data-urppp-skin="liquid-glass"] .nav-search .nav-search-input{
-  background:rgba(255,255,255,.34)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--input-bg)!important;
+  border:1px solid var(--lg-edge)!important;
   color:var(--text)!important;
   border-radius:999px!important;
 }
 html[data-urppp-skin="liquid-glass"] .chosen-container .chosen-drop,
-html[data-urppp-skin="liquid-glass"] .select2-drop{
-  background:rgba(255,255,255,.86)!important;
-  border:1px solid var(--lg-rim)!important;
-  border-radius:var(--radius-sm)!important;
+html[data-urppp-skin="liquid-glass"] .select2-drop,
+html[data-urppp-skin="liquid-glass"] .dropdown-menu{
+  background:var(--lg-subpanel-solid)!important;
+  border:1px solid var(--lg-edge)!important;
+  border-radius:14px!important;
   box-shadow:var(--shadow)!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
-  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
 }
-html[data-urppp-skin="liquid-glass"] .chosen-results li.highlighted{background:var(--ring)!important;color:var(--text)!important;}
+html[data-urppp-skin="liquid-glass"] .chosen-results li.highlighted{
+  background:var(--ring)!important;
+  color:var(--text)!important;
+}
 
-/* ---------- 6. 表格 ---------- */
+/* ---------- 7. 表格 ---------- */
 html[data-urppp-skin="liquid-glass"] .table,
 html[data-urppp-skin="liquid-glass"] table,
 html[data-urppp-skin="liquid-glass"] .dataTable{
-  background:var(--lg-tint-strong)!important;
+  background:transparent!important;
   color:var(--text)!important;
-  border-color:color-mix(in srgb,var(--text) 12%,transparent)!important;
+  border-color:var(--border)!important;
 }
 html[data-urppp-skin="liquid-glass"] .table>thead>tr>th,
 html[data-urppp-skin="liquid-glass"] .table-bordered>thead>tr>th,
 html[data-urppp-skin="liquid-glass"] .dataTable>thead>tr>th{
-  background:rgba(255,255,255,.26)!important;
+  background:var(--lg-within)!important;
   color:var(--text-secondary)!important;
-  border-color:color-mix(in srgb,var(--text) 12%,transparent)!important;
+  border-color:var(--border)!important;
   font-weight:600!important;
 }
 html[data-urppp-skin="liquid-glass"] .table>tbody>tr>td,
 html[data-urppp-skin="liquid-glass"] .table-bordered>tbody>tr>td,
 html[data-urppp-skin="liquid-glass"] .dataTable>tbody>tr>td{
-  border-color:color-mix(in srgb,var(--text) 8%,transparent)!important;
+  border-color:var(--border)!important;
   color:var(--text)!important;
 }
 html[data-urppp-skin="liquid-glass"] .table-hover>tbody>tr:hover>td,
 html[data-urppp-skin="liquid-glass"] .table>tbody>tr:hover>td,
-html[data-urppp-skin="liquid-glass"] .dataTable>tbody>tr:hover>td{background:rgba(255,255,255,.24)!important;}
-html[data-urppp-skin="liquid-glass"] .table-striped>tbody>tr:nth-of-type(odd)>td{background:rgba(255,255,255,.14)!important;}
+html[data-urppp-skin="liquid-glass"] .dataTable>tbody>tr:hover>td{
+  background:var(--lg-within)!important;
+}
+html[data-urppp-skin="liquid-glass"] .table-striped>tbody>tr:nth-of-type(odd)>td{
+  background:color-mix(in srgb,var(--lg-within) 60%,transparent)!important;
+}
 
-/* ---------- 7. 状态与提示 ---------- */
+/* ---------- 8. 状态提示与设置控件 ---------- */
 html[data-urppp-skin="liquid-glass"] .alert{
-  border-radius:var(--radius-sm)!important;
-  border:1px solid var(--lg-rim)!important;
-  background:rgba(255,255,255,.40)!important;
-  color:var(--text)!important;
-}
-html[data-urppp-skin="liquid-glass"] .alert-success{border-color:color-mix(in srgb,var(--success) 40%,transparent)!important;}
-html[data-urppp-skin="liquid-glass"] .alert-danger{border-color:color-mix(in srgb,var(--danger) 40%,transparent)!important;}
-html[data-urppp-skin="liquid-glass"] .alert-warning{border-color:color-mix(in srgb,var(--warning) 40%,transparent)!important;}
-html[data-urppp-skin="liquid-glass"] .label,
-html[data-urppp-skin="liquid-glass"] .badge{
-  border-radius:999px!important;
-  background:rgba(255,255,255,.34)!important;
-  color:var(--text)!important;
-  border:1px solid var(--lg-rim)!important;
-  font-weight:600!important;
-}
-html[data-urppp-skin="liquid-glass"] .label-success,.badge-success{background:var(--success)!important;color:#fff!important;border-color:transparent!important;}
-html[data-urppp-skin="liquid-glass"] .label-danger,.badge-danger{background:var(--danger)!important;color:#fff!important;border-color:transparent!important;}
-html[data-urppp-skin="liquid-glass"] .label-warning,.badge-warning{background:var(--warning)!important;color:#fff!important;border-color:transparent!important;}
-html[data-urppp-skin="liquid-glass"] .label-info,.badge-info{background:var(--info)!important;color:#fff!important;border-color:transparent!important;}
-html[data-urppp-skin="liquid-glass"] .dropdown-menu,
-html[data-urppp-skin="liquid-glass"] .popover{
-  background:rgba(255,255,255,.80)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   border-radius:14px!important;
-  box-shadow:var(--shadow)!important;
-  -webkit-backdrop-filter:blur(16px) saturate(1.3);
-  backdrop-filter:blur(16px) saturate(1.3);
-}
-html[data-urppp-skin="liquid-glass"] .dropdown-menu>li>a{color:var(--text)!important;}
-html[data-urppp-skin="liquid-glass"] .dropdown-menu>li>a:hover{background:var(--ring)!important;color:var(--text)!important;}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-mask,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-mask{
-  background:rgba(28,24,20,.30)!important;
-  -webkit-backdrop-filter:blur(6px);
-  backdrop-filter:blur(6px);
-}
-
-/* ---------- 8. 设置面板 ---------- */
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-head,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tabs{
-  background:transparent!important;
-  border-color:color-mix(in srgb,var(--text) 10%,transparent)!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-title{color:var(--text)!important;font-weight:700!important;}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-close{
-  background:rgba(255,255,255,.28)!important;
-  border-radius:10px!important;
-  color:var(--text-secondary)!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tab{
-  background:transparent!important;
-  color:var(--text-secondary)!important;
-  border-radius:10px!important;
-  box-shadow:none!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tab.ac{
-  background:rgba(255,255,255,.46)!important;
   color:var(--text)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.6)!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tab.ac::after{display:none!important;}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-sec{
-  background:rgba(255,255,255,.34)!important;
-  border:1px solid var(--lg-rim)!important;
-  border-radius:16px!important;
-  padding:14px 16px!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-sec h3{color:var(--text)!important;font-size:13px!important;}
-/* 插件「液态玻璃」分区：跟随主题的按钮/滑块样式 */
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-subpanel,
-html[data-urppp-skin="liquid-glass"] #urpppp-subpanel{
-  background:var(--lg-panel)!important;
-  border-left:1px solid var(--lg-rim)!important;
-}
-html[data-urppp-skin="liquid-glass"] #urpppp-subpanel .urpppp-sub-head{
-  background:transparent!important;
-  border-bottom:1px solid color-mix(in srgb,var(--text) 10%,transparent)!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body{
-  background:transparent!important;
-}
-
-html[data-urppp-skin="liquid-glass"] .urppp-lg-row{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:7px 0;font-size:12.5px;color:var(--text-secondary)!important;
-}
-html[data-urppp-skin="liquid-glass"] .urppp-lg-row .urppp-set-btn{
-  min-width:70px;height:28px;font-size:12px;border-radius:9px!important;
-}
-html[data-urppp-skin="liquid-glass"] .urppp-lg-row .urppp-set-btn.ac{
-  background:var(--primary)!important;color:var(--surface-solid,#FFF9F3)!important;border-color:transparent!important;
-}
-html[data-urppp-skin="liquid-glass"] .urppp-lg-slider{
-  display:grid;grid-template-columns:48px 1fr;align-items:center;gap:10px;
-  padding:7px 0;font-size:12.5px;color:var(--text-secondary)!important;
-}
-html[data-urppp-skin="liquid-glass"] .urppp-lg-slider input[type=range]{
-  width:100%;height:16px;accent-color:var(--primary);
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tip{color:var(--text-muted)!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-mode,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-follow{
-  background:rgba(255,255,255,.26)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   color:var(--text-secondary)!important;
   border-radius:10px!important;
   box-shadow:none!important;
@@ -513,19 +516,28 @@ html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-mode.ac,
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-follow.ac{
   background:var(--primary)!important;
   border-color:transparent!important;
-  color:var(--surface-solid,#FFF9F3)!important;
+  color:#FFFFFF!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-scheme{
-  background:rgba(255,255,255,.24)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   border-radius:12px!important;
   box-shadow:none!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-scheme.ac{border-color:var(--primary)!important;}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-scheme.ac{
+  border-color:var(--primary)!important;
+}
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn.ghost{
   background:transparent!important;
   color:var(--text-secondary)!important;
   border-color:var(--border)!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-btn.ghost:hover{
+  background:var(--lg-within)!important;
+  color:var(--text)!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-tip{
+  color:var(--text-muted)!important;
 }
 
 /* ---------- 9. 导航与分页 ---------- */
@@ -537,15 +549,17 @@ html[data-urppp-skin="liquid-glass"] .urppp-nav-item>a{
   border:1px solid transparent!important;
 }
 html[data-urppp-skin="liquid-glass"] .nav-list>li>a:hover,
-html[data-urppp-skin="liquid-glass"] .urppp-nav-link:hover{background:rgba(255,255,255,.28)!important;color:var(--text)!important;}
+html[data-urppp-skin="liquid-glass"] .urppp-nav-link:hover{
+  background:var(--lg-within)!important;
+  color:var(--text)!important;
+}
 html[data-urppp-skin="liquid-glass"] .nav-list>li.active>a,
 html[data-urppp-skin="liquid-glass"] .urppp-nav-item.active>a{
-  background:rgba(255,255,255,.46)!important;
+  background:var(--lg-within-hover)!important;
   color:var(--text)!important;
-  border-color:var(--lg-rim)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.6)!important;
+  border-color:var(--lg-edge)!important;
 }
-html[data-urppp-skin="liquid-glass"] .nav-tabs{border-bottom-color:color-mix(in srgb,var(--text) 12%,transparent)!important;}
+html[data-urppp-skin="liquid-glass"] .nav-tabs{border-bottom-color:var(--border)!important;}
 html[data-urppp-skin="liquid-glass"] .nav-tabs>li>a{
   border:1px solid transparent!important;
   border-radius:10px 10px 0 0!important;
@@ -553,16 +567,16 @@ html[data-urppp-skin="liquid-glass"] .nav-tabs>li>a{
   background:transparent!important;
 }
 html[data-urppp-skin="liquid-glass"] .nav-tabs>li.active>a{
-  background:rgba(255,255,255,.46)!important;
-  border-color:var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border-color:var(--lg-edge)!important;
   border-bottom-color:transparent!important;
   color:var(--text)!important;
 }
 html[data-urppp-skin="liquid-glass"] .pagination>li>a,
 html[data-urppp-skin="liquid-glass"] .pagination>li>span,
 html[data-urppp-skin="liquid-glass"] .urppp-page-chip{
-  background:rgba(255,255,255,.30)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   color:var(--text-secondary)!important;
   border-radius:10px!important;
 }
@@ -570,60 +584,83 @@ html[data-urppp-skin="liquid-glass"] .pagination>.active>a,
 html[data-urppp-skin="liquid-glass"] .urppp-page-chip-active{
   background:var(--primary)!important;
   border-color:transparent!important;
-  color:var(--surface-solid,#FFF9F3)!important;
+  color:#FFFFFF!important;
 }
 html[data-urppp-skin="liquid-glass"] .urppp-nav-dot{
-  background:rgba(255,255,255,.40)!important;
-  border:1px solid var(--lg-rim)!important;
+  border:1.5px solid var(--lg-edge)!important;
   border-radius:50%!important;
   box-shadow:none!important;
 }
-html[data-urppp-skin="liquid-glass"] .urppp-nav-dot.ac{background:var(--primary)!important;border-color:transparent!important;}
+html[data-urppp-skin="liquid-glass"] .urppp-nav-dot.ac{
+  border-color:var(--primary)!important;
+  box-shadow:0 0 0 3px var(--ring)!important;
+}
 
-/* ---------- 10. 清爽模式 ---------- */
+/* ---------- 10. 清爽模式（克制分层，不套多余框） ---------- */
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-brand,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-name{color:var(--text)!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-sub{color:var(--text-secondary)!important;}
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-hd{
-  border-bottom-color:color-mix(in srgb,var(--text) 10%,transparent)!important;
-  color:var(--text)!important;
-}
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-avatar{
-  border:1px solid var(--lg-rim)!important;
+  border:1px solid var(--lg-edge)!important;
   border-radius:14px!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.5)!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-chip,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .label:not([class*="label-"]),
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .badge:not([class*="badge-"]),
+/* 卡片内子块：轻底色，不加厚边框，不叠第二层模糊 */
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-pane,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-sa-chart-card,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc{
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
+  border-radius:14px!important;
+  box-shadow:none!important;
+  color:var(--text)!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:hover{
+  background:var(--lg-within-hover)!important;
+  transform:translateY(-1px)!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:empty{
+  display:none!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric{
+  background:transparent!important;
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+}
+/* 纯文字标签与说明：坚决去掉多余圆角矩形框 */
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-gpa,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-gpa span,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric em,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric span,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-attr-pill,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-chip,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-fields span,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .label:not([class*="label-"]),
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .badge:not([class*="badge-"]){
+  background:transparent!important;
+  border:0!important;
+  border-radius:0!important;
+  padding:1px 0!important;
+  box-shadow:none!important;
+}
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-cell{
-  background:rgba(255,255,255,.34)!important;
-  border:1px solid var(--lg-rim)!important;
-  border-radius:12px!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
+  border-radius:10px!important;
   color:var(--text)!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-lesson{
   border-radius:10px!important;
-  border:1px solid rgba(255,255,255,.42)!important;
+  border:1px solid rgba(255,255,255,.32)!important;
   box-shadow:none!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-lesson:hover{box-shadow:0 8px 18px -12px rgba(50,38,28,.5)!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-grid-cell{
-  background:rgba(255,255,255,.12)!important;
-  border:1px solid color-mix(in srgb,var(--text) 8%,transparent)!important;
+  background:color-mix(in srgb,var(--lg-within) 65%,transparent)!important;
+  border:1px solid var(--border)!important;
   border-radius:8px!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc{
-  background:rgba(255,255,255,.30)!important;
-  border:1px solid var(--lg-rim)!important;
-  border-radius:14px!important;
-  box-shadow:none!important;
-  color:var(--text)!important;
-  transition:transform .16s ease,background .16s ease!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:hover{background:rgba(255,255,255,.46)!important;transform:translateY(-1px)!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-tabbar button,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-hd-tabs .uc-sa-tab{
   background:transparent!important;
@@ -633,33 +670,27 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-hd-tabs .uc-sa-tab{
   box-shadow:none!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-hd-tabs .uc-sa-tab.ac{
-  background:rgba(255,255,255,.46)!important;
-  color:var(--text)!important;
+  background:var(--lg-within-hover)!important;
+  color:var(--primary)!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-sa-more{
-  background:rgba(255,255,255,.30)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   border-radius:999px!important;
-  color:var(--text-secondary)!important;
+  color:var(--primary)!important;
   text-decoration:none!important;
   box-shadow:none!important;
 }
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-pane h5{color:var(--text)!important;}
 
-/* 入场动画只动 transform。
-   玻璃卡片一旦经过 opacity 动画，Chromium 会给它一个合成组，
-   backdrop-filter 采样随即失效（实测），所以这里必须把 opacity 段拿掉。
-   注意：只能对「本来就该可见」的元素强制 opacity，不能写成 #urppp-settings-panel
-   或 .uc-modal 的通用选择器——那两条是 opacity:0 隐藏、.open 才显示的，
-   强制 1 会让设置面板和详情弹窗在没打开时一直悬在界面上。 */
+/* 卡片入场仅用 transform，避免 opacity < 1 破坏 Chromium backdrop-filter 采样。
+   严禁将此规则扩大到 .uc-modal 或 #urppp-settings-panel（它们默认 opacity:0 隐藏）。 */
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{
   opacity:1!important;
-  animation:lgGlassIn .4s cubic-bezier(.22,1,.36,1) both!important;
+  animation:lgCardIn .36s cubic-bezier(.22,1,.36,1) both!important;
 }
-/* 弹窗/面板自带定位用的 transform（translate(-50%,-50%)），再套位移动画会把它们顶到别处，
-   所以这两类只用它们自己的过渡，不加动画。 */
-@keyframes lgGlassIn{
-  from{transform:translateY(12px) scale(.994);}
+@keyframes lgCardIn{
+  from{transform:translateY(10px) scale(.992);}
   to{transform:none;}
 }
 
@@ -668,8 +699,8 @@ html[data-urppp-skin="liquid-glass"] .fc .fc-button,
 html[data-urppp-skin="liquid-glass"] .fc-button,
 html[data-urppp-skin="liquid-glass"] .fc-state-default,
 html[data-urppp-skin="liquid-glass"] .fc-today-button{
-  background:rgba(255,255,255,.34)!important;
-  border:1px solid var(--lg-rim)!important;
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
   color:var(--text)!important;
   border-radius:10px!important;
   box-shadow:none!important;
@@ -681,18 +712,18 @@ html[data-urppp-skin="liquid-glass"] .fc-toolbar h2{
   border:0!important;
   box-shadow:none!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog{
-  background:var(--lg-tint)!important;
-  border:1px solid var(--lg-rim)!important;
-  border-radius:var(--radius)!important;
-  box-shadow:var(--shadow)!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
-  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-widget{
+  background:var(--lg-within)!important;
+  border:1px solid var(--lg-edge)!important;
+  border-radius:14px!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-term.ac{
+  background:var(--primary)!important;
+  color:#FFFFFF!important;
+  border-color:transparent!important;
 }
 
-/* ---------- 12. 链接、标题与焦点 ---------- */
-html[data-urppp-skin="liquid-glass"] a{color:var(--text)!important;}
-html[data-urppp-skin="liquid-glass"] a:hover{color:var(--text-secondary)!important;}
+/* ---------- 12. 标题与可访问性 ---------- */
 html[data-urppp-skin="liquid-glass"] h1,
 html[data-urppp-skin="liquid-glass"] h2,
 html[data-urppp-skin="liquid-glass"] h3,
@@ -701,113 +732,51 @@ html[data-urppp-skin="liquid-glass"] h5,
 html[data-urppp-skin="liquid-glass"] .page-header{
   color:var(--text)!important;
   letter-spacing:-.015em!important;
-  font-weight:700!important;
 }
-html[data-urppp-skin="liquid-glass"] a:focus-visible,
-html[data-urppp-skin="liquid-glass"] button:focus-visible,
-html[data-urppp-skin="liquid-glass"] [tabindex]:focus-visible{
-  outline:2px solid var(--border-focus)!important;
-  outline-offset:2px!important;
-}
-
-/* ---------- 13. 暗色补充 ---------- */
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .btn,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .btn-default,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-btn{
-  background:rgba(255,255,255,.10)!important;
-}
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .dropdown-menu,
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .chosen-container .chosen-drop{
-  background:rgba(26,30,38,.86)!important;
-}
-html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .table>thead>tr>th{background:rgba(255,255,255,.06)!important;}
-
-/* ---------- 14. 无 backdrop-filter 的兜底 ---------- */
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  html[data-urppp-skin="liquid-glass"] .widget-box,
-  html[data-urppp-skin="liquid-glass"] .panel,
-  html[data-urppp-skin="liquid-glass"] .well,
-  html[data-urppp-skin="liquid-glass"] .modal-content,
-  html[data-urppp-skin="liquid-glass"] .urppp-card,
-  html[data-urppp-skin="liquid-glass"] .urppp-stat-card,
-  html[data-urppp-skin="liquid-glass"] #urppp-settings-panel,
-  html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card,
-  html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-top{
-    background:rgba(252,249,245,.92)!important;
-  }
-  html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .widget-box,
-  html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .panel,
-  html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .urppp-card,
-  html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-settings-panel,
-  html.urppp-theme-dark[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{
-    background:rgba(28,32,40,.94)!important;
-  }
-}
-
 @media (prefers-reduced-motion:reduce){
-  html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card,
-  html[data-urppp-skin="liquid-glass"] #urppp-settings-panel{animation:none!important;}
-  html[data-urppp-skin="liquid-glass"] .btn:hover{transform:none!important;}
+  html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{animation:none!important;}
+  html[data-urppp-skin="liquid-glass"] .btn:hover,
+  html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:hover{transform:none!important;}
+}
+@media (prefers-reduced-transparency:reduce){
+  html[data-urppp-skin="liquid-glass"]{
+    --lg-glass:#FFFFFF;
+    --lg-glass-soft:#F5F5F7;
+    --lg-glass-modal:#FFFFFF;
+    --lg-glass-panel:#FBFBFD;
+  }
+  html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
+    --lg-glass:#242426;
+    --lg-glass-soft:#1C1C1E;
+    --lg-glass-modal:#242426;
+    --lg-glass-panel:#1C1C1E;
+  }
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html[data-urppp-skin="liquid-glass"]{
+    --lg-glass:rgba(255,255,255,.92);
+    --lg-glass-soft:rgba(248,248,250,.94);
+    --lg-glass-modal:rgba(255,255,255,.96);
+  }
+  html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
+    --lg-glass:rgba(32,32,36,.94);
+    --lg-glass-soft:rgba(24,24,28,.96);
+    --lg-glass-modal:rgba(32,32,36,.96);
+  }
 }
 
-/* ---------- 15. 覆盖层：设置面板与弹窗不参与"界面模糊" ----------
-   这两处是整块覆盖在页面上的，挂全尺寸 backdrop-filter 时滚动会每帧重采样，
-   也是弹窗观感发糊的原因。它们用近实底 + 低模糊，把"液态"留给卡片。 */
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel{
-  background:var(--lg-panel)!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
-  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
-}
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-subpanel,
-html[data-urppp-skin="liquid-glass"] #urpppp-subpanel{
-  -webkit-backdrop-filter:none!important;
-  backdrop-filter:none!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal.open,
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog,
-html[data-urppp-skin="liquid-glass"] .modal-content{
-  background:var(--lg-tint-modal)!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat))!important;
-  backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat))!important;
-}
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-overlay,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-mask,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-mask{
-  -webkit-backdrop-filter:blur(2px)!important;
-  backdrop-filter:blur(2px)!important;
-}
-/* 纯文字标签不要底色框：清爽模式里「已修读课程门数」这类描述，
-   以及课程详情里的属性标签，都只是文字，加框反而喧宾夺主。 */
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .label:not([class*="label-"]),
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .badge:not([class*="badge-"]),
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-gpa,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-gpa span,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-attr-pill,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-chip,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric em,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-cd-fields span{
-  background:transparent!important;
-  border:0!important;
-  border-radius:0!important;
-  padding:1px 0!important;
-}
-/* 清爽模式里所有「卡片级」容器都上玻璃：主题这一层只是底色 + 模糊，成本低，
-   跟插件的位移折射（限量）分开。漏一个就会出现「有的卡片是玻璃、有的不是」。 */
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-metric,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-profile,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-bd > div,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-sa-chart-card,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-grid > *{
-  background:var(--lg-tint)!important;
-  border:1px solid var(--lg-rim)!important;
-  border-radius:16px!important;
-  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
-  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bright));
-}
-/* 空的服务格子不要留一个空框 */
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:empty,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-svc:not(:has(*)){
-  display:none!important;
-}
+/* ---------- 13. 商店/本地导入主题卡片预览样式 ---------- */
+.urppp-skin-card[data-skin="liquid-glass"]{background:linear-gradient(135deg,rgba(255,255,255,.78),rgba(220,238,255,.52))!important;color:#1D1D1F!important;border:1px solid rgba(0,113,227,.22)!important;border-radius:20px!important;box-shadow:0 14px 32px -18px rgba(0,113,227,.28),inset 0 1px 0 rgba(255,255,255,.85)!important;padding-bottom:52px}
+.urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-name,.urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-desc,.urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-meta{color:inherit!important}
+.urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-apply{background:#0071E3!important;color:#FFFFFF!important;border:1px solid transparent!important;border-radius:12px!important;box-shadow:0 8px 18px -10px rgba(0,113,227,.75)!important;transition:transform .16s ease,background .16s ease!important}
+.urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-apply:hover{background:#0077ED!important;transform:translateY(-1px)!important}
+.urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-apply.is-current{background:#1D1D1F!important;color:#FFFFFF!important}
+.urppp-skin-card[data-skin="liquid-glass"] .urppp-store-repo,.urppp-skin-card[data-skin="liquid-glass"] .urppp-store-del{background:transparent!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.24)!important;border-radius:12px!important;box-shadow:none!important;transition:background .16s ease,border-color .16s ease!important}
+.urppp-skin-card[data-skin="liquid-glass"] .urppp-store-repo:hover,.urppp-skin-card[data-skin="liquid-glass"] .urppp-store-del:hover{background:rgba(29,29,31,.07)!important;border-color:rgba(29,29,31,.42)!important}
+html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"]{background:linear-gradient(135deg,rgba(40,42,50,.86),rgba(16,44,78,.58))!important;color:#F5F5F7!important;border-color:rgba(10,132,255,.32)!important;box-shadow:0 18px 40px -20px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.14)!important}
+html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-name,html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-desc{color:inherit!important}
+html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-apply{background:#0A84FF!important;color:#FFFFFF!important;box-shadow:0 8px 20px -10px rgba(10,132,255,.8)!important}
+html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-apply:hover{background:#409CFF!important}
+html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-skin-apply.is-current{background:#F5F5F7!important;color:#1C1C1E!important}
+html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-store-repo,html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-store-del{background:transparent!important;color:#F5F5F7!important;border-color:rgba(255,255,255,.26)!important}
+html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-store-repo:hover,html.urppp-theme-dark .urppp-skin-card[data-skin="liquid-glass"] .urppp-store-del:hover{background:rgba(255,255,255,.12)!important;border-color:rgba(255,255,255,.44)!important}

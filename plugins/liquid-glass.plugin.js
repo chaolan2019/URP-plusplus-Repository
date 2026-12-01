@@ -1,683 +1,1259 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃折射（liquid-glass-refract）
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.0
  *
- * 主题「liquid-glass」负责材质的静态层（底色/描边/模糊）；本插件补上它做不到
- * 的那一半——边缘折射。
+ * 架构（基于 Glisse 0kzh/glisse 光学渲染管线重构）：
+ *  1. 主引擎（WebGL2 单通道光学着色器）：
+ *     开启自定义背景（html.urppp-custom-bg）时，将背景图一次性上传为共享
+ *     WebGL2 Mipmap 纹理（兼容 data URL、CORS 与 GM_xmlhttpRequest 无跨域拉取），
+ *     用单个离屏 WebGL2 上下文为页面内所有可见玻璃表面渲染：
+ *       - Apple 圆弧斜面折射公式：bend * (1 - sqrt((2 - x) * x))
+ *       - 7 采样平滑光谱色散（红远绿中蓝近，无彩虹硬断层）
+ *       - 硬件 Mipmap + 9-tap 高斯磨砂（卡片与弹窗独立模糊值）
+ *       - 双源定向边缘高光（iOS 26.1 左上主光 + 右下反射 + 0.5px 外细线）
+ *       - 完整联动自定义背景遮罩（--urppp-bg-mask / --urppp-bg-blur / 暗色压暗）
+ *     跨浏览器一致（Chromium / Safari / Firefox），不受旧 SVG 6 元素上限限制；
+ *     按需唤醒 rAF + 几何/状态脏检查，静止时 0% 渲染开销，设置面板滚动 0 重绘。
  *
- * 原理（参考 shuding/liquid-glass）：
- *   1. 用 SDF 描述元素形状，算每个像素离边缘多深；
- *   2. 按深度把采样点朝中心收缩，收缩量编码成位移图（R=水平 G=垂直）；
- *   3. 位移图塞进 feImage，经 feDisplacementMap 挂到 backdrop-filter 上。
- *   与参考实现的差别：只作用于边缘一圈（bevel），并按元素尺寸反推系数、
- *   限制最大位移；边缘那圈用未模糊的原始采样参与位移，中间保持模糊以保证可读。
+ *  2. 兜底引擎（纯色底 / 无 WebGL2 场景）：
+ *     未开启自定义背景时，自动退回主题纯色磨砂层；在 Chromium 下为悬浮弹窗
+ *     与顶栏/底栏启用 Glisse 灰度双通道（sRGB 广色域安全）SVG 位移折射。
  *
- * 性能约束（改之前先读）：
- *   - 每个挂滤镜的元素每帧都要重采样，元素越大越贵。这里只挂卡片级元素，
- *     并且同屏封顶 10 个；顶栏、侧栏这类大面积 chrome 由主题用半透明底色处理。
- *   - 每次 refresh 都要读一次布局。所以 refresh 必须做「目标没变就退出」的
- *     签名比对，且被 MutationObserver 触发时节流（默认 700ms）。
- *
- * 限制：只有 Chromium 允许把 SVG 滤镜用于 backdrop-filter。Safari / Firefox
- * 不启用，主题的磨砂底照常工作。
+ *  3. 严格主题隔离：
+ *     仅在 data-urppp-skin="liquid-glass" 时运行并展示设置分区；切回其他主题
+ *     时立即清理画布、滤镜、内联变量与设置项，零残留。
  * ========================================================================== */
 (function () {
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = "1.0.18";
-
-  var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
-  var RES = lowEnd ? 0.32 : 0.42;   // 位移图相对元素的分辨率
-  var MAX_TARGETS = lowEnd ? 4 : 6;
-  var MAX_AREA = 1200000;           // 单个元素最大面积（CSS px²）
-  var BIG_AREA = 320000;            // 超过这个面积用更低的位移图分辨率
-  var MIN_GAP = 700;                // 两次 refresh 的最小间隔
+  var VERSION = '2.0.0';
+  var SEC_ID = 'urppp-lg-sec';
+  var STYLE_ID = 'urppp-lg-plugin-style';
+  var SVG_ID = 'urppp-lg-svg-defs';
 
   var host = (typeof window.__urpppPlugin === 'object' && window.__urpppPlugin) || null;
+  var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
 
-  /* ---------------------------------------------------------------- 存储 */
-  function store() {
+  /* ------------------------------------------------------------------ 存储 */
+  var kv = (function () {
     if (host && typeof host.pluginStorage === 'function') return host.pluginStorage(ID);
     return {
-      get: function (k) { return typeof GM_getValue === 'function' ? GM_getValue('urppp_lg_' + k) : undefined; },
-      set: function (k, v) { if (typeof GM_setValue === 'function') GM_setValue('urppp_lg_' + k, v); },
-      remove: function (k) { if (typeof GM_deleteValue === 'function') GM_deleteValue('urppp_lg_' + k); }
+      get: function (k) { return typeof GM_getValue === 'function' ? GM_getValue('urppp_lg2_' + k) : undefined; },
+      set: function (k, v) { if (typeof GM_setValue === 'function') GM_setValue('urppp_lg2_' + k, v); },
+      remove: function (k) { if (typeof GM_deleteValue === 'function') GM_deleteValue('urppp_lg2_' + k); }
     };
-  }
-  var kv = store();
-
-  function num(key, fallback) {
-    var v = Number(kv.get(key));
-    return isFinite(v) && v >= 0 ? v : fallback;
-  }
-  function bool(key, fallback) {
-    var v = kv.get(key);
-    return typeof v === 'boolean' ? v : fallback;
-  }
-
-  var state = {
-    on: bool('on', true),
-    auto: bool('auto', true),
-    strength: num('strength', 60),
-    blur: num('blur', 4),        // 折射链里的模糊（只作用于挂了位移的元素）
-    uiBlur: num('uiBlur', 10),   // 界面本身磨砂程度，写进 --lg-blur
-    clear: bool('clear', false)
-  };
-
-  /* ---------------------------------------------------------- 能力检测 */
-  var supported = (function () {
-    try {
-      if (!window.CSS || !CSS.supports) return false;
-      return !!(CSS.supports('backdrop-filter', 'url(#probe)') || CSS.supports('-webkit-backdrop-filter', 'url(#probe)'));
-    } catch (e) { return false; }
   })();
 
-  function themeActive() {
+  function readNum(k, def, min, max) {
+    var v = Number(kv.get(k));
+    if (!isFinite(v)) return def;
+    return Math.min(max, Math.max(min, v));
+  }
+  function readBool(k, def) {
+    var v = kv.get(k);
+    return typeof v === 'boolean' ? v : def;
+  }
+
+  var PRESETS = {
+    apple:  { label: 'Apple 标准', clear: false, bend: 1.85, dispersion: 0.72, uiBlur: 14, modalBlur: 2.0, rim: 0.44 },
+    clear:  { label: '晶透强折射', clear: true,  bend: 2.35, dispersion: 1.10, uiBlur: 4,  modalBlur: 1.0, rim: 0.62 },
+    soft:   { label: '柔雾护眼',   clear: false, bend: 1.35, dispersion: 0.40, uiBlur: 20, modalBlur: 6.0, rim: 0.34 },
+    prism:  { label: '强色散',     clear: false, bend: 2.50, dispersion: 1.80, uiBlur: 8,  modalBlur: 1.5, rim: 0.56 }
+  };
+
+  var state = {
+    on: readBool('on', true),
+    clear: readBool('clear', false),
+    bend: readNum('bend', 1.85, 0, 3.0),
+    dispersion: readNum('dispersion', 0.72, 0, 2.0),
+    uiBlur: readNum('uiBlur', 14, 0, 24),
+    modalBlur: readNum('modalBlur', 2.0, 0, 12),
+    rim: readNum('rim', 0.44, 0, 1.0)
+  };
+
+  var saveTimer = 0;
+  function persistSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      Object.keys(state).forEach(function (k) { kv.set(k, state[k]); });
+    }, 180);
+  }
+
+  /* -------------------------------------------------------------- 工具函数 */
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  function isSkinActive() {
+    return document.documentElement.getAttribute('data-urppp-skin') === 'liquid-glass';
+  }
+  function isDarkMode() {
+    return document.documentElement.classList.contains('urppp-theme-dark');
+  }
+  function hasCustomBg() {
+    return document.documentElement.classList.contains('urppp-custom-bg');
+  }
+  function reducedTransparency() {
+    try { return matchMedia('(prefers-reduced-transparency: reduce)').matches; } catch (e) { return false; }
+  }
+  function supportsBackdropSvg() {
     try {
-      // 以皮肤 id 判定优先：主脚本刷新时会短暂重建主题样式表，
-      // 那一刻 --lg-refract 读不到，若只靠变量判断会被误判成「主题没了」，
-      // 于是整批滤镜被 clearAll 清掉，几百毫秒后才重新挂上——就是那次闪烁。
-      if (document.documentElement.getAttribute('data-urppp-skin') === 'liquid-glass') return true;
-      return getComputedStyle(document.documentElement).getPropertyValue('--lg-refract').trim() !== '';
+      return /Chrom(?:e|ium)\//.test(navigator.userAgent) &&
+        !!(window.CSS && CSS.supports && (CSS.supports('backdrop-filter', 'url(#a)') || CSS.supports('-webkit-backdrop-filter', 'url(#a)')));
     } catch (e) { return false; }
   }
 
-  /* ---------------------------------------------------------- 形状与位移图 */
-  function sdRoundRect(x, y, hw, hh, r) {
-    var qx = Math.abs(x) - hw + r;
-    var qy = Math.abs(y) - hh + r;
-    return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r;
+  /* 颜色解析器（使用 1x1 canvas，支持 color-mix / oklch / rgba 等所有现代 CSS 颜色） */
+  var colorCache = new Map();
+  var swatchCtx = null;
+  function parseColor(str) {
+    var key = String(str || '').trim();
+    if (!key || key === 'transparent') return [0, 0, 0, 0];
+    if (colorCache.has(key)) return colorCache.get(key);
+    if (!swatchCtx) {
+      var c = document.createElement('canvas');
+      c.width = 1; c.height = 1;
+      swatchCtx = c.getContext('2d', { willReadFrequently: true });
+    }
+    if (!swatchCtx) return [0, 0, 0, 0];
+    swatchCtx.clearRect(0, 0, 1, 1);
+    swatchCtx.fillStyle = 'rgba(0,0,0,0)';
+    swatchCtx.fillStyle = key;
+    swatchCtx.fillRect(0, 0, 1, 1);
+    var d = swatchCtx.getImageData(0, 0, 1, 1).data;
+    var out = [d[0] / 255, d[1] / 255, d[2] / 255, d[3] / 255];
+    if (colorCache.size > 128) colorCache.clear();
+    colorCache.set(key, out);
+    return out;
   }
 
-  function buildMap(w, h, opts) {
-    var res = opts.res || RES;
-    var mw = Math.max(16, Math.round(w * res));
-    var mh = Math.max(16, Math.round(h * res));
-    var sx = w / mw;
-    var cx = mw / 2, cy = mh / 2;
-    var circle = !!opts.circle;
-    var rm = circle ? Math.min(mw, mh) / 2 - 1 : Math.max(0, (opts.radius || 0) / sx);
-    var bevel = Math.max(2.5, opts.bevel / sx);
-    var halfMax = Math.max(mw, mh) / 2;
-    var k = Math.min(opts.k, (opts.dmax / sx) / halfMax);
+  /* 提取 --urppp-bg-image 中的 URL */
+  function extractBgUrl() {
+    var raw = getComputedStyle(document.documentElement).getPropertyValue('--urppp-bg-image').trim();
+    if (!raw || raw === 'none') return '';
+    var m = raw.match(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)/i);
+    if (!m) return '';
+    return (m[1] || m[2] || m[3] || '').replace(/\\(["'\\])/g, '$1');
+  }
 
-    var raw = new Float32Array(mw * mh * 2);
-    var rim = new Uint8ClampedArray(mw * mh);
-    var maxScale = 0;
-    var py, px, i;
-
-    for (py = 0; py < mh; py++) {
-      for (px = 0; px < mw; px++) {
-        var x = px + 0.5, y = py + 0.5;
-        var xi = x - cx, yi = y - cy;
-        var d = circle ? Math.hypot(xi, yi) - rm : sdRoundRect(xi, yi, cx, cy, rm);
-        var t = d >= 0 ? 0 : Math.min(1, -d / bevel);
-        var scaled = 1 - k * Math.cos(t * Math.PI / 2);
-        var dx = xi * (scaled - 1);
-        var dy = yi * (scaled - 1);
-        i = (py * mw + px) * 2;
-        raw[i] = dx; raw[i + 1] = dy;
-        rim[py * mw + px] = 255 * Math.pow(1 - t, 1.4);
-        if (Math.abs(dx) > maxScale) maxScale = Math.abs(dx);
-        if (Math.abs(dy) > maxScale) maxScale = Math.abs(dy);
+  /* 解析 --urppp-bg-mask 与暗色压暗，合成为单个 Porter-Duff source-over rgba */
+  function readBgMaskAndBlur() {
+    var cs = getComputedStyle(document.documentElement);
+    var maskRaw = cs.getPropertyValue('--urppp-bg-mask').trim();
+    var blurRaw = parseFloat(cs.getPropertyValue('--urppp-bg-blur')) || 0;
+    var r = 0, g = 0, b = 0, a = 0;
+    var m = maskRaw.match(/rgba?\([^)]+\)/i);
+    if (m) {
+      var c = parseColor(m[0]);
+      r = c[0]; g = c[1]; b = c[2]; a = c[3];
+    }
+    // URP++ 暗色模式压暗叠加一层 rgba(0,0,0,0.42) 在 mask 之上
+    if (document.documentElement.classList.contains('urppp-bg-dark-boost') && isDarkMode()) {
+      var da = 0.42;
+      var outA = da + a * (1 - da);
+      if (outA > 1e-4) {
+        r = (0 * da + r * a * (1 - da)) / outA;
+        g = (0 * da + g * a * (1 - da)) / outA;
+        b = (0 * da + b * a * (1 - da)) / outA;
       }
+      a = outA;
     }
-    if (maxScale < 0.0001) maxScale = 1;
-
-    var mapCanvas = document.createElement('canvas');
-    mapCanvas.width = mw; mapCanvas.height = mh;
-    var mctx = mapCanvas.getContext('2d');
-    var mimg = mctx.createImageData(mw, mh);
-    for (i = 0; i < mw * mh * 2; i += 2) {
-      var o = (i / 2) * 4;
-      mimg.data[o] = (raw[i] / (2 * maxScale) + 0.5) * 255;
-      mimg.data[o + 1] = (raw[i + 1] / (2 * maxScale) + 0.5) * 255;
-      mimg.data[o + 2] = 128;
-      mimg.data[o + 3] = 255;
-    }
-    mctx.putImageData(mimg, 0, 0);
-
-    var rimCanvas = document.createElement('canvas');
-    rimCanvas.width = mw; rimCanvas.height = mh;
-    var rctx = rimCanvas.getContext('2d');
-    var rimg = rctx.createImageData(mw, mh);
-    for (i = 0; i < mw * mh; i++) {
-      rimg.data[i * 4] = 255;
-      rimg.data[i * 4 + 1] = 255;
-      rimg.data[i * 4 + 2] = 255;
-      rimg.data[i * 4 + 3] = rim[i];
-    }
-    rctx.putImageData(rimg, 0, 0);
-
-    return { map: mapCanvas.toDataURL('image/png'), rim: rimCanvas.toDataURL('image/png'), scale: 2 * maxScale * sx };
+    return { mask: [r, g, b, a], blur: Math.max(0, blurRaw) };
   }
 
-  /* -------------------------------------------------------------- 滤镜 */
-  // 同一尺寸的位移图只算一次。主脚本重渲染卡片时节点是新的，
-  // 但尺寸通常不变，缓存命中后挂滤镜就是纯 DOM 操作，不会再有可感知的空窗。
-  var mapCache = new Map();
-  var MAP_CACHE_MAX = 24;
+  /* -------------------------------------------------- Glisse WebGL2 着色器 */
+  var VS_SRC =
+    '#version 300 es\n' +
+    'out vec2 st;\n' +
+    'void main(){\n' +
+    '  vec2 c=vec2(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0);\n' +
+    '  st=vec2(c.x+1.0,1.0-c.y)*0.5;\n' +
+    '  gl_Position=vec4(c,0.0,1.0);\n' +
+    '}';
 
-  function cachedMap(w, h, opts) {
-    var key = w + 'x' + h + '@' + (opts.radius || 0) + '#' + (opts.circle ? 'c' : 'r') + '#' + Math.round((opts.k || 0) * 100) + '#' + opts.bevel;
-    var hit = mapCache.get(key);
-    if (hit) return hit;
-    var made = buildMap(w, h, opts);
-    if (mapCache.size >= MAP_CACHE_MAX) mapCache.delete(mapCache.keys().next().value);
-    mapCache.set(key, made);
-    return made;
+  var FS_SRC =
+    '#version 300 es\n' +
+    'precision highp float;\n' +
+    'uniform sampler2D u_under;\n' +
+    'uniform vec2 u_size;\n' +
+    'uniform float u_radius;\n' +
+    'uniform float u_turn;\n' +
+    'uniform float u_depth;\n' +
+    'uniform float u_bend;\n' +
+    'uniform float u_split;\n' +
+    'uniform float u_soft;\n' +
+    'uniform float u_finest;\n' +
+    'uniform vec2 u_origin;\n' +
+    'uniform vec2 u_span;\n' +
+    'uniform float u_sat;\n' +
+    'uniform float u_gain;\n' +
+    'uniform vec4 u_bgMask;\n' +
+    'uniform vec4 u_tint;\n' +
+    'uniform vec4 u_edgeColor;\n' +
+    'uniform float u_rimShine;\n' +
+    'uniform float u_dpr;\n' +
+    'in vec2 st;\n' +
+    'out vec4 fragColor;\n' +
+    'float sdRoundRect(vec2 p,vec2 b,float r){\n' +
+    '  vec2 q=abs(p)-b+r;\n' +
+    '  return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;\n' +
+    '}\n' +
+    'vec3 sampleMedia(vec2 pt,float lvl){\n' +
+    '  vec2 uv=clamp((u_origin+pt)/u_span,vec2(0.001),vec2(0.999));\n' +
+    '  if(lvl<0.5) return textureLod(u_under,uv,lvl).rgb;\n' +
+    '  float finer=max(lvl-1.0,0.0);\n' +
+    '  vec2 step_=exp2(finer)/vec2(textureSize(u_under,0));\n' +
+    '  vec3 s=textureLod(u_under,uv,finer).rgb*4.0;\n' +
+    '  s+=(textureLod(u_under,clamp(uv+vec2(step_.x,0.0),0.001,0.999),finer).rgb+\n' +
+    '      textureLod(u_under,clamp(uv-vec2(step_.x,0.0),0.001,0.999),finer).rgb+\n' +
+    '      textureLod(u_under,clamp(uv+vec2(0.0,step_.y),0.001,0.999),finer).rgb+\n' +
+    '      textureLod(u_under,clamp(uv-vec2(0.0,step_.y),0.001,0.999),finer).rgb)*2.0;\n' +
+    '  s+=textureLod(u_under,clamp(uv+step_,0.001,0.999),finer).rgb+\n' +
+    '     textureLod(u_under,clamp(uv-step_,0.001,0.999),finer).rgb+\n' +
+    '     textureLod(u_under,clamp(uv+vec2(step_.x,-step_.y),0.001,0.999),finer).rgb+\n' +
+    '     textureLod(u_under,clamp(uv+vec2(-step_.x,step_.y),0.001,0.999),finer).rgb;\n' +
+    '  return s/16.0;\n' +
+    '}\n' +
+    'void main(){\n' +
+    '  vec2 pt=st*u_size;\n' +
+    '  vec2 halfSize=u_size*0.5;\n' +
+    '  vec2 p=pt-halfSize;\n' +
+    '  float dist=sdRoundRect(p,halfSize,u_radius);\n' +
+    '  float alpha=clamp(0.5-dist,0.0,1.0);\n' +
+    '  if(alpha<=0.001) discard;\n' +
+    '  float d=max(0.0,-dist);\n' +
+    '  // 使用 turn 圆角算平滑内向法线，避免直角处出现折射捏合\n' +
+    '  vec2 qT=abs(p)-halfSize+u_turn;\n' +
+    '  vec2 outN;\n' +
+    '  if(qT.x>0.0&&qT.y>0.0){\n' +
+    '    outN=normalize(qT)*sign(p);\n' +
+    '  }else if(qT.x>qT.y){\n' +
+    '    outN=vec2(sign(p.x),0.0);\n' +
+    '  }else{\n' +
+    '    outN=vec2(0.0,sign(p.y));\n' +
+    '  }\n' +
+    '  float x=clamp(d/max(u_depth,0.001),0.0,1.0);\n' +
+    '  float slope=1.0-sqrt(max(0.0,(2.0-x)*x));\n' +
+    '  vec2 pull=outN*(u_bend*slope);\n' +
+    '  float lvl=max(u_finest,u_soft);\n' +
+    '  // Glisse 7 采样平滑色散（红远、绿中、蓝近）\n' +
+    '  vec3 rgb;\n' +
+    '  if(abs(u_split)>0.001&&length(pull)>0.25){\n' +
+    '    vec3 acc=vec3(0.0);\n' +
+    '    vec3 wsum=vec3(0.0);\n' +
+    '    for(int i=0;i<7;i++){\n' +
+    '      float t=(float(i)/6.0)*2.0-1.0;\n' +
+    '      vec2 sp=pt-pull*(1.0+t*u_split);\n' +
+    '      vec3 c=sampleMedia(sp,lvl);\n' +
+    '      float wr=max(0.0,1.0-abs(t-0.65)*1.25);\n' +
+    '      float wg=max(0.0,1.0-abs(t)*1.35);\n' +
+    '      float wb=max(0.0,1.0-abs(t+0.65)*1.25);\n' +
+    '      acc+=vec3(c.r*wr,c.g*wg,c.b*wb);\n' +
+    '      wsum+=vec3(wr,wg,wb);\n' +
+    '    }\n' +
+    '    rgb=acc/max(wsum,vec3(0.001));\n' +
+    '  }else{\n' +
+    '    rgb=sampleMedia(pt-pull,lvl);\n' +
+    '  }\n' +
+    '  // 自定义背景颜色遮罩与暗色压暗\n' +
+    '  if(u_bgMask.a>0.001) rgb=mix(rgb,u_bgMask.rgb,u_bgMask.a);\n' +
+    '  // 增益与饱和度\n' +
+    '  rgb=clamp(rgb*u_gain,0.0,1.0);\n' +
+    '  float luma=dot(rgb,vec3(0.2126,0.7152,0.0722));\n' +
+    '  rgb=clamp(mix(vec3(luma),rgb,u_sat),0.0,1.0);\n' +
+    '  // 玻璃表面染色\n' +
+    '  rgb=mix(rgb,u_tint.rgb,u_tint.a);\n' +
+    '  // Glisse iOS 26.1 0.5px 外细线 + 双源定向高光（左上主光 + 右下反射）\n' +
+    '  float edgeLine=clamp(1.0-d/max(0.65*u_dpr,0.5),0.0,1.0)*u_edgeColor.a;\n' +
+    '  rgb=mix(rgb,u_edgeColor.rgb,edgeLine);\n' +
+    '  if(u_rimShine>0.001){\n' +
+    '    vec2 qR=abs(p)-halfSize+max(u_radius,1.0);\n' +
+    '    vec2 rimN=(qR.x>0.0&&qR.y>0.0)?normalize(qR)*sign(p):(qR.x>qR.y?vec2(sign(p.x),0.0):vec2(0.0,sign(p.y)));\n' +
+    '    float dir=pow(abs(dot(rimN,vec2(-0.70710678,-0.70710678))),1.65);\n' +
+    '    float rw=1.28*u_dpr;\n' +
+    '    float band=exp(-pow(d/rw,1.55))*smoothstep(2.6*u_dpr,0.0,d);\n' +
+    '    float shine=clamp(u_rimShine*(0.16+0.84*dir)*band,0.0,0.92);\n' +
+    '    rgb=mix(rgb,vec3(1.0),shine);\n' +
+    '  }\n' +
+    '  fragColor=vec4(rgb,alpha);\n' +
+    '}';
+
+  /* 共享离屏 WebGL2 Stage */
+  var stage = null;
+  var webglDisabled = false;
+
+  function getStage() {
+    if (webglDisabled) return null;
+    if (stage && !stage.gl.isContextLost()) return stage;
+    try {
+      var canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      var gl = canvas.getContext('webgl2', {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: true,
+        premultipliedAlpha: false,
+        powerPreference: 'default'
+      });
+      if (!gl) { webglDisabled = true; return null; }
+
+      function compile(type, src) {
+        var s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          console.warn('[liquid-glass] shader compile failed:', gl.getShaderInfoLog(s));
+          gl.deleteShader(s);
+          return null;
+        }
+        return s;
+      }
+      var vs = compile(gl.VERTEX_SHADER, VS_SRC);
+      var fs = compile(gl.FRAGMENT_SHADER, FS_SRC);
+      if (!vs || !fs) { webglDisabled = true; return null; }
+      var prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        console.warn('[liquid-glass] program link failed:', gl.getProgramInfoLog(prog));
+        webglDisabled = true;
+        return null;
+      }
+      gl.useProgram(prog);
+      gl.enable(gl.SCISSOR_TEST);
+
+      var vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+
+      var u = {};
+      [
+        'u_under', 'u_size', 'u_radius', 'u_turn', 'u_depth', 'u_bend', 'u_split',
+        'u_soft', 'u_finest', 'u_origin', 'u_span', 'u_sat', 'u_gain', 'u_bgMask',
+        'u_tint', 'u_edgeColor', 'u_rimShine', 'u_dpr'
+      ].forEach(function (name) { u[name] = gl.getUniformLocation(prog, name); });
+      gl.uniform1i(u.u_under, 0);
+
+      canvas.addEventListener('webglcontextlost', function (ev) {
+        ev.preventDefault();
+        stage = null;
+        bgTex.tex = null;
+        bgTex.url = '';
+        teardownDrawnAll();
+      });
+
+      stage = { canvas: canvas, gl: gl, prog: prog, vao: vao, u: u };
+      return stage;
+    } catch (e) {
+      webglDisabled = true;
+      return null;
+    }
   }
 
-  var NS = 'http://www.w3.org/2000/svg';
-  var defs = null;
-  var seq = 0;
+  /* -------------------------------------------------- 背景纹理上传与缓存 */
+  var bgTex = {
+    url: '',
+    loadingUrl: '',
+    tex: null,
+    natW: 0,
+    natH: 0,
+    texW: 0,
+    texH: 0,
+    version: 0,
+    failedUrl: ''
+  };
 
-  function ensureDefs() {
-    if (defs && defs.isConnected) return defs;
-    defs = document.createElementNS(NS, 'svg');
-    defs.setAttribute('width', '0');
-    defs.setAttribute('height', '0');
-    defs.setAttribute('aria-hidden', 'true');
-    defs.setAttribute('data-urppp-lg', 'defs');
-    defs.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
-    (document.body || document.documentElement).appendChild(defs);
+  function uploadImageToTexture(img, url) {
+    var st = getStage();
+    if (!st) return false;
+    var gl = st.gl;
+    try {
+      var natW = img.naturalWidth || img.width;
+      var natH = img.naturalHeight || img.height;
+      if (!natW || !natH) return false;
+
+      var maxDim = lowEnd ? 1536 : 2048;
+      var src = img;
+      var tw = natW, th = natH;
+      if (natW > maxDim || natH > maxDim) {
+        var r = Math.min(maxDim / natW, maxDim / natH);
+        tw = Math.max(1, Math.round(natW * r));
+        th = Math.max(1, Math.round(natH * r));
+        var tmp = document.createElement('canvas');
+        tmp.width = tw;
+        tmp.height = th;
+        var tctx = tmp.getContext('2d');
+        tctx.drawImage(img, 0, 0, tw, th);
+        src = tmp;
+      }
+
+      if (!bgTex.tex) bgTex.tex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, bgTex.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      gl.generateMipmap(gl.TEXTURE_2D);
+
+      bgTex.url = url;
+      bgTex.loadingUrl = '';
+      bgTex.failedUrl = '';
+      bgTex.natW = natW;
+      bgTex.natH = natH;
+      bgTex.texW = tw;
+      bgTex.texH = th;
+      bgTex.version += 1;
+      forceAllDirty();
+      wake(400);
+      syncTip();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function loadViaGmBlob(url) {
+    if (typeof GM_xmlhttpRequest !== 'function') {
+      bgTex.loadingUrl = '';
+      bgTex.failedUrl = url;
+      return;
+    }
+    try {
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url: url,
+        responseType: 'blob',
+        timeout: 12000,
+        onload: function (res) {
+          if (bgTex.loadingUrl !== url) return;
+          if (res.status < 200 || res.status >= 300 || !res.response) {
+            bgTex.loadingUrl = '';
+            bgTex.failedUrl = url;
+            return;
+          }
+          var objUrl = URL.createObjectURL(res.response);
+          var img = new Image();
+          img.onload = function () {
+            if (bgTex.loadingUrl === url) uploadImageToTexture(img, url);
+            URL.revokeObjectURL(objUrl);
+          };
+          img.onerror = function () {
+            if (bgTex.loadingUrl === url) { bgTex.loadingUrl = ''; bgTex.failedUrl = url; }
+            URL.revokeObjectURL(objUrl);
+          };
+          img.src = objUrl;
+        },
+        onerror: function () { if (bgTex.loadingUrl === url) { bgTex.loadingUrl = ''; bgTex.failedUrl = url; } },
+        ontimeout: function () { if (bgTex.loadingUrl === url) { bgTex.loadingUrl = ''; bgTex.failedUrl = url; } }
+      });
+    } catch (e) {
+      bgTex.loadingUrl = '';
+      bgTex.failedUrl = url;
+    }
+  }
+
+  function ensureBgTexture() {
+    if (!hasCustomBg()) {
+      if (bgTex.url) {
+        bgTex.url = '';
+        bgTex.loadingUrl = '';
+        bgTex.failedUrl = '';
+        teardownDrawnAll();
+      }
+      return false;
+    }
+    var url = extractBgUrl();
+    if (!url) return false;
+    if (bgTex.url === url && bgTex.tex) return true;
+    if (bgTex.loadingUrl === url || bgTex.failedUrl === url) return false;
+    if (!getStage()) return false;
+
+    bgTex.loadingUrl = url;
+    var img = new Image();
+    if (!/^data:/i.test(url)) img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (bgTex.loadingUrl !== url) return;
+      if (!uploadImageToTexture(img, url)) {
+        if (!/^data:/i.test(url)) loadViaGmBlob(url);
+        else { bgTex.loadingUrl = ''; bgTex.failedUrl = url; }
+      }
+    };
+    img.onerror = function () {
+      if (bgTex.loadingUrl !== url) return;
+      if (!/^data:/i.test(url)) loadViaGmBlob(url);
+      else { bgTex.loadingUrl = ''; bgTex.failedUrl = url; }
+    };
+    img.src = url;
+    return false;
+  }
+
+  /* ---------------------------------------- 兜底：Glisse 灰度双通道 SVG 折射 */
+  var svgBackdropOk = supportsBackdropSvg();
+  var svgFilterCache = new Map();
+  var svgApplied = new Map();
+  var svgSeq = 0;
+
+  function ensureSvgDefs() {
+    var root = document.getElementById(SVG_ID);
+    if (root) return root.querySelector('defs');
+    var ns = 'http://www.w3.org/2000/svg';
+    root = document.createElementNS(ns, 'svg');
+    root.id = SVG_ID;
+    root.setAttribute('aria-hidden', 'true');
+    root.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;pointer-events:none';
+    var defs = document.createElementNS(ns, 'defs');
+    root.appendChild(defs);
+    (document.body || document.documentElement).appendChild(root);
     return defs;
   }
 
-  function removeFilter(id) {
-    var node = document.getElementById(id);
-    if (node && node.parentNode) node.parentNode.removeChild(node);
+  // Glisse lens.ts 广色域安全灰度双图：across 与 down 分开编码为纯灰阶 PNG，避免广色域偏斜
+  function buildGrayscaleMaps(w, h, radius, depth, bend) {
+    var cols = clamp(Math.round(w * 0.35), 24, 160);
+    var rows = clamp(Math.round(h * 0.35), 24, 160);
+    var hw = w / 2, hh = h / 2;
+    var r = clamp(radius, 0, Math.min(hw, hh));
+    var turn = Math.min(Math.max(r, depth), Math.min(hw, hh));
+    var c = document.createElement('canvas');
+    c.width = cols; c.height = rows;
+    var ctx = c.getContext('2d');
+    var imgA = ctx.createImageData(cols, rows);
+    var imgD = ctx.createImageData(cols, rows);
+    var dA = imgA.data, dD = imgD.data;
+    var maxPull = Math.max(1, Math.abs(bend) * depth);
+
+    for (var row = 0; row < rows; row++) {
+      var py = ((row + 0.5) / rows) * h - hh;
+      for (var col = 0; col < cols; col++) {
+        var px = ((col + 0.5) / cols) * w - hw;
+        var qx = Math.abs(px) - hw + r;
+        var qy = Math.abs(py) - hh + r;
+        var dist = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+        var idx = (row * cols + col) * 4;
+        var vx = 128, vy = 128;
+        if (dist < 0 && -dist < depth) {
+          var qtx = Math.abs(px) - hw + turn;
+          var qty = Math.abs(py) - hh + turn;
+          var nx = 0, ny = 0;
+          if (qtx > 0 && qty > 0) {
+            var ln = Math.hypot(qtx, qty) || 1;
+            nx = (qtx / ln) * (px < 0 ? -1 : 1);
+            ny = (qty / ln) * (py < 0 ? -1 : 1);
+          } else if (qtx > qty) {
+            nx = px < 0 ? -1 : 1;
+          } else {
+            ny = py < 0 ? -1 : 1;
+          }
+          var x = clamp(-dist / depth, 0, 1);
+          var slope = 1 - Math.sqrt(Math.max(0, (2 - x) * x));
+          var pull = clamp((bend * depth * slope) / maxPull, -1, 1);
+          vx = clamp(Math.round(128 - nx * pull * 127), 0, 255);
+          vy = clamp(Math.round(128 - ny * pull * 127), 0, 255);
+        }
+        dA[idx] = dA[idx + 1] = dA[idx + 2] = vx; dA[idx + 3] = 128;
+        dD[idx] = dD[idx + 1] = dD[idx + 2] = vy; dD[idx + 3] = 128;
+      }
+    }
+    ctx.putImageData(imgA, 0, 0);
+    var across = c.toDataURL();
+    ctx.putImageData(imgD, 0, 0);
+    var down = c.toDataURL();
+    return { across: across, down: down, scale: maxPull * 2 };
   }
 
-  function installFilter(el, w, h, radius, res) {
-    var circle = radius >= Math.min(w, h) / 2 - 2;
-    var k = Math.min(0.62, (state.strength / 100) * 0.62);
-    var map = cachedMap(w, h, {
-      radius: radius,
-      circle: circle,
-      res: res,
-      bevel: 26,
-      k: k,
-      dmax: (state.strength / 100) * 34
-    });
+  function getSvgFilterId(w, h, radius, bend) {
+    var qw = Math.round(w / 16) * 16 || 16;
+    var qh = Math.round(h / 16) * 16 || 16;
+    var qr = Math.round(radius / 4) * 4;
+    var qb = Math.round(bend * 10);
+    var key = qw + 'x' + qh + '_' + qr + '_' + qb;
+    if (svgFilterCache.has(key)) return svgFilterCache.get(key);
 
-    var id = 'urppp-lg' + (seq++);
-    var f = document.createElementNS(NS, 'filter');
-    f.setAttribute('id', id);
-    f.setAttribute('filterUnits', 'userSpaceOnUse');
-    f.setAttribute('color-interpolation-filters', 'sRGB');
+    var depth = clamp(Math.min(qw, qh) * 0.14, 10, 32);
+    var maps = buildGrayscaleMaps(qw, qh, qr, depth, bend);
+    var ns = 'http://www.w3.org/2000/svg';
+    var fid = 'urppp-lg-f' + (++svgSeq);
+    var f = document.createElementNS(ns, 'filter');
+    f.id = fid;
     f.setAttribute('x', '0'); f.setAttribute('y', '0');
-    f.setAttribute('width', String(w)); f.setAttribute('height', String(h));
+    f.setAttribute('width', '100%'); f.setAttribute('height', '100%');
+    f.setAttribute('color-interpolation-filters', 'sRGB');
 
-    function image(href, result) {
-      var n = document.createElementNS(NS, 'feImage');
-      n.setAttribute('href', href);
-      n.setAttribute('x', '0'); n.setAttribute('y', '0');
-      n.setAttribute('width', String(w)); n.setAttribute('height', String(h));
-      n.setAttribute('preserveAspectRatio', 'none');
-      n.setAttribute('result', result);
+    function el(tag, attrs) {
+      var n = document.createElementNS(ns, tag);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
       return n;
     }
+    f.appendChild(el('feImage', { href: maps.across, preserveAspectRatio: 'none', x: 0, y: 0, width: '100%', height: '100%', result: 'ax' }));
+    f.appendChild(el('feDisplacementMap', { in: 'SourceGraphic', in2: 'ax', scale: maps.scale.toFixed(1), xChannelSelector: 'R', yChannelSelector: 'A', result: 'p1' }));
+    f.appendChild(el('feImage', { href: maps.down, preserveAspectRatio: 'none', x: 0, y: 0, width: '100%', height: '100%', result: 'dy' }));
+    f.appendChild(el('feDisplacementMap', { in: 'p1', in2: 'dy', scale: maps.scale.toFixed(1), xChannelSelector: 'A', yChannelSelector: 'R' }));
 
-    /*
-     * 这里刻意不做 feGaussianBlur：大半径的高斯在 SVG 滤镜链里逐像素跑，
-     * 一屏几张卡片就能把主线程拖住。模糊改由 CSS 链的 blur() 交给合成器，
-     * 位移之后的轻微模糊在观感上没有差别，成本低一个量级。
-     */
-    var dm = document.createElementNS(NS, 'feDisplacementMap');
-    dm.setAttribute('in', 'SourceGraphic');
-    dm.setAttribute('in2', 'map');
-    dm.setAttribute('scale', String(map.scale));
-    dm.setAttribute('xChannelSelector', 'R');
-    dm.setAttribute('yChannelSelector', 'G');
-
-    f.appendChild(image(map.map, 'map'));
-    f.appendChild(dm);
-    ensureDefs().appendChild(f);
-    return id;
+    var defs = ensureSvgDefs();
+    if (svgFilterCache.size > 24) {
+      var oldestKey = svgFilterCache.keys().next().value;
+      var oldestId = svgFilterCache.get(oldestKey);
+      var oldEl = document.getElementById(oldestId);
+      if (oldEl) oldEl.remove();
+      svgFilterCache.delete(oldestKey);
+    }
+    defs.appendChild(f);
+    svgFilterCache.set(key, fid);
+    return fid;
   }
 
-  /* -------------------------------------------------------------- 目标 */
-  // 顺序即优先级：同屏达到上限时保前面的
-  var GROUPS = [
-    '#sidebar',
-    '#urppp-clean-root .uc-modal.open',
-    '.uc-modal.open',
-    '#urppp-cal-modal.open .cal-dialog',
-    '.cal-dialog',
-    '#urppp-clean-root .uc-card',
-    '#urppp-settings-panel.open',
-    '#urppp-clean-root .uc-top',
-    '#urppp-clean-root .uc-svc',
-    '#urppp-clean-root .uc-tabbar',
-    '.modal-content',
-    '.widget-box',
-    '.urppp-card',
-    '.urppp-stat-card',
-    '.urppp-db-card',
-    '.urppp-db-panel',
-    '.panel',
-    '.profile-user-info',
-    '.infobox'
+  function clearSvgAll() {
+    svgApplied.forEach(function (_, el) {
+      el.style.removeProperty('backdrop-filter');
+      el.style.removeProperty('-webkit-backdrop-filter');
+    });
+    svgApplied.clear();
+  }
+
+  /* -------------------------------------------------- 目标玻璃表面管理 */
+  var TARGET_GROUPS = [
+    { role: 'modal',  sel: '#urppp-clean-root .uc-modal, #urppp-cal-modal .cal-dialog, .modal.in .modal-content, .modal.show .modal-content' },
+    { role: 'panel',  sel: '#urppp-settings-panel' },
+    { role: 'chrome', sel: '#urppp-clean-root.open .uc-top, #urppp-clean-root.open .uc-tabbar, #sidebar.urppp-clean-sidebar.display, #navbar, #sidebar:not(.urppp-clean-sidebar)' },
+    { role: 'card',   sel: '#urppp-clean-root.open .uc-card, #urppp-confirm, #urppp-dl-progress, #urppp-toast, .widget-box, .panel, .well, .infobox, .profile-user-info, .urppp-card, .urppp-stat-card, .urppp-db-card, .urppp-db-panel' }
   ];
 
-  function measure(el) {
-    var r = el.getBoundingClientRect();
-    if (r.width < 80 || r.height < 40) return null;
-    if (r.width * r.height > MAX_AREA) return null;
-    // 刻意不做视口判断：滚出视口的卡片若被摘掉滤镜，下次 refresh 又要重装，
-    // 点一次按钮就会看到「先糊回磨砂、再变回折射」的闪烁。
-    var cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') return null;
-    if (Number(cs.opacity) < 0.99) return null;
-    return r;
+  var drawnEntries = new Map(); // el -> { el, role, layer, canvas, ctx, sig, origPos }
+  var activeDrawnCount = 0;
+
+  function isCleanModeOpen() {
+    var cr = document.getElementById('urppp-clean-root');
+    return !!(cr && cr.classList.contains('open'));
   }
 
-  function collect() {
-    var out = [];
+  function hasTrackedAncestor(el, set) {
+    for (var p = el.parentElement; p; p = p.parentElement) {
+      if (set.has(p)) return true;
+      if (p.id === 'urppp-clean-root' || p.id === 'urppp-settings-panel' || p.id === 'urppp-cal-modal') return false;
+    }
+    return false;
+  }
+
+  function collectTargets() {
+    var cleanOpen = isCleanModeOpen();
+    var found = [];
     var seen = new Set();
-    // 清爽模式里卡片才是主角，侧边栏不参与，否则它占一个名额、卡片就少一张
-    var cleanOpen = !!document.querySelector('#urppp-clean-root.open');
-    for (var i = 0; i < GROUPS.length && out.length < MAX_TARGETS; i++) {
-      if (cleanOpen && GROUPS[i] === '#sidebar') continue;
-      var nodes = document.querySelectorAll(GROUPS[i]);
-      for (var j = 0; j < nodes.length && out.length < MAX_TARGETS; j++) {
-        var el = nodes[j];
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+
+    for (var g = 0; g < TARGET_GROUPS.length; g++) {
+      var group = TARGET_GROUPS[g];
+      var nodes = document.querySelectorAll(group.sel);
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
         if (seen.has(el)) continue;
-        seen.add(el);
-        var r = measure(el);
-        if (r) {
-          var w = Math.round(r.width);
-          var h = Math.round(r.height);
-          out.push({ el: el, w: w, h: h, big: w * h > BIG_AREA });
+
+        // 清爽模式全屏打开时，跳过被盖住的传统主站卡片与导航
+        if (cleanOpen) {
+          var inClean = !!(el.closest('#urppp-clean-root') || el.id === 'urppp-settings-panel' ||
+            el.closest('#urppp-cal-modal') || el.classList.contains('urppp-clean-sidebar') ||
+            el.id === 'urppp-confirm' || el.id === 'urppp-dl-progress' || el.id === 'urppp-toast');
+          if (!inClean) continue;
         }
+        // 避免嵌套玻璃（如 .panel 里再嵌 .well）
+        if (hasTrackedAncestor(el, seen)) continue;
+
+        var ow = el.offsetWidth;
+        var oh = el.offsetHeight;
+        if (ow < 20 || oh < 20) continue;
+
+        var rect = el.getBoundingClientRect();
+        if (rect.width < 16 || rect.height < 16) continue;
+        if (rect.bottom <= -48 || rect.top >= vh + 48 || rect.right <= -48 || rect.left >= vw + 48) continue;
+
+        var cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.04) continue;
+
+        seen.add(el);
+        found.push({ el: el, role: group.role, rect: rect, ow: ow, oh: oh, cs: cs });
       }
     }
-    // 面积大的优先：小格子挂了也看不出折射，却同样吃每帧成本
-    out.sort(function (a, b) { return b.w * b.h - a.w * a.h; });
-    return out.slice(0, MAX_TARGETS);
+    return found;
   }
 
-  var applied = new Map();   // el -> filterId
-  var sizes = new WeakMap(); // el -> 'w x h'，尺寸没变就不重建
-  var saved = new Map();     // el -> 原 inline backdrop-filter
+  function createLayerFor(el, role) {
+    var cs = getComputedStyle(el);
+    var origPos = '';
+    if (cs.position === 'static') {
+      origPos = el.style.position;
+      el.style.position = 'relative';
+    }
+    var layer = document.createElement('i');
+    layer.className = 'urppp-lg-drawn';
+    layer.setAttribute('aria-hidden', 'true');
+    var canvas = document.createElement('canvas');
+    layer.appendChild(canvas);
+    el.appendChild(layer);
+    var entry = {
+      el: el,
+      role: role,
+      layer: layer,
+      canvas: canvas,
+      ctx: canvas.getContext('2d'),
+      sig: '',
+      origPos: origPos,
+      forcedPos: cs.position === 'static'
+    };
+    drawnEntries.set(el, entry);
+    return entry;
+  }
 
-  function apply(item) {
-    var el = item.el;
-    var radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
-    release(el);
-    if (!saved.has(el)) {
-      saved.set(el, {
-        bf: el.style.getPropertyValue('backdrop-filter'),
-        wbf: el.style.getPropertyValue('-webkit-backdrop-filter'),
-        priority: el.style.getPropertyPriority('backdrop-filter')
+  function removeLayerFor(el) {
+    var entry = drawnEntries.get(el);
+    if (!entry) return;
+    if (entry.layer && entry.layer.parentNode) entry.layer.remove();
+    el.removeAttribute('data-lg-drawn');
+    if (entry.forcedPos) {
+      if (entry.origPos) el.style.position = entry.origPos;
+      else el.style.removeProperty('position');
+    }
+    drawnEntries.delete(el);
+  }
+
+  function teardownDrawnAll() {
+    Array.from(drawnEntries.keys()).forEach(removeLayerFor);
+    activeDrawnCount = 0;
+  }
+
+  function forceAllDirty() {
+    drawnEntries.forEach(function (entry) { entry.sig = ''; });
+  }
+
+  function drawSurfaceWebGL(entry, rect, ow, oh, cs, bgInfo, rootStyle) {
+    var st = getStage();
+    if (!st || !bgTex.tex) return false;
+    var gl = st.gl;
+    var u = st.u;
+    var el = entry.el;
+
+    // 读取 border 宽度，让画布完整贴齐 border-box，不留 1px 缝也不偏移布局
+    var bt = parseFloat(cs.borderTopWidth) || 0;
+    var br = parseFloat(cs.borderRightWidth) || 0;
+    var bb = parseFloat(cs.borderBottomWidth) || 0;
+    var bl = parseFloat(cs.borderLeftWidth) || 0;
+
+    var dpr = Math.min(window.devicePixelRatio || 1, lowEnd ? 1.5 : 2);
+    var maxW = lowEnd ? 1280 : 1920;
+    var maxH = lowEnd ? 1280 : 1920;
+    var scaleDpr = Math.min(dpr, maxW / Math.max(ow, 1), maxH / Math.max(oh, 1));
+    var w = Math.max(2, Math.round(ow * scaleDpr));
+    var h = Math.max(2, Math.round(oh * scaleDpr));
+
+    var isChromeBar = entry.role === 'chrome';
+    var rawRadius = isChromeBar ? 0 : (parseFloat(cs.borderTopLeftRadius) || 0);
+    var radius = clamp(rawRadius, 0, Math.min(ow, oh) * 0.5);
+
+    var tintVar = entry.role === 'modal' ? '--lg-glass-modal'
+      : (entry.role === 'panel' ? '--lg-glass-panel'
+      : (entry.role === 'chrome' ? '--lg-glass-soft' : '--lg-glass'));
+    var tintCss = rootStyle.getPropertyValue(tintVar).trim() || 'rgba(255,255,255,0.52)';
+    var edgeCss = rootStyle.getPropertyValue('--lg-edge').trim() || 'rgba(0,0,0,0.08)';
+    var sat = parseFloat(rootStyle.getPropertyValue('--lg-sat')) || 1.6;
+    var gain = parseFloat(rootStyle.getPropertyValue('--lg-gain')) || 1.02;
+    var blurPx = entry.role === 'modal' ? state.modalBlur
+      : (entry.role === 'chrome' ? Math.min(state.uiBlur, 12) : state.uiBlur);
+    // 合成背景自身模糊与玻璃表面模糊（高斯方差叠加）
+    var totalBlur = Math.hypot(blurPx, bgInfo.blur);
+    var rimShine = isDarkMode() ? state.rim * 0.65 : state.rim;
+    if (state.clear) rimShine = Math.min(1, rimShine * 1.25);
+
+    // 精确对齐 body::before / #urppp-clean-root::before（position:fixed; inset:-32px; background-size:cover）
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var bgBoxW = vw + 64;
+    var bgBoxH = vh + 64;
+    var coverScale = Math.max(bgBoxW / bgTex.natW, bgBoxH / bgTex.natH);
+    var drawW = bgTex.natW * coverScale;
+    var drawH = bgTex.natH * coverScale;
+    var drawX = -32 + (bgBoxW - drawW) * 0.5;
+    var drawY = -32 + (bgBoxH - drawH) * 0.5;
+
+    var scrollT = el.scrollTop || 0;
+    var scrollL = el.scrollLeft || 0;
+
+    var sig = [
+      Math.round(rect.left * 2), Math.round(rect.top * 2),
+      Math.round(rect.width * 2), Math.round(rect.height * 2),
+      ow, oh, Math.round(radius), scrollT, scrollL,
+      vw, vh, bgTex.version,
+      tintCss, edgeCss, totalBlur.toFixed(1), state.bend.toFixed(2),
+      state.dispersion.toFixed(2), rimShine.toFixed(2), bgInfo.mask.join(',')
+    ].join('|');
+
+    // 同步滚动画布位置（针对可滚动侧边栏 #sidebar）
+    if (scrollT || scrollL) {
+      entry.layer.style.transform = 'translate3d(' + scrollL + 'px,' + scrollT + 'px,0)';
+    } else if (entry.layer.style.transform) {
+      entry.layer.style.transform = '';
+    }
+
+    if (sig === entry.sig && el.getAttribute('data-lg-drawn') === 'whole') return false;
+    entry.sig = sig;
+
+    // 贴齐 border-box
+    entry.layer.style.top = (-bt) + 'px';
+    entry.layer.style.right = (-br) + 'px';
+    entry.layer.style.bottom = (-bb) + 'px';
+    entry.layer.style.left = (-bl) + 'px';
+
+    // 仅在需要更大空间时扩容共享离屏 WebGL canvas（按 64px 步进减少重分配）
+    var roomy = function (s) { return Math.ceil((s * 1.2) / 64) * 64; };
+    if (st.canvas.width < w) st.canvas.width = roomy(w);
+    if (st.canvas.height < h) st.canvas.height = roomy(h);
+
+    var scaleX = rect.width / ow || 1;
+    var scaleY = rect.height / oh || 1;
+    var depthCss = clamp(Math.min(ow, oh) * 0.14, 8, isChromeBar ? 18 : 34);
+    var depth = depthCss * scaleDpr;
+    var bendPx = state.bend * depth;
+    var rPx = radius * scaleDpr;
+    var turnPx = Math.min(Math.max(rPx, depth), Math.min(w, h) * 0.5);
+
+    var originX = ((rect.left - drawX) * scaleDpr) / scaleX;
+    var originY = ((rect.top - drawY) * scaleDpr) / scaleY;
+    var spanX = (drawW * scaleDpr) / scaleX;
+    var spanY = (drawH * scaleDpr) / scaleY;
+
+    var texels = Math.max(bgTex.texW / Math.max(spanX, 1), bgTex.texH / Math.max(spanY, 1));
+    var tint = parseColor(tintCss);
+    var edge = parseColor(edgeCss);
+
+    gl.useProgram(st.prog);
+    gl.bindVertexArray(st.vao);
+    gl.viewport(0, 0, w, h);
+    gl.scissor(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, bgTex.tex);
+    gl.uniform2f(u.u_size, w, h);
+    gl.uniform1f(u.u_radius, rPx);
+    gl.uniform1f(u.u_turn, turnPx);
+    gl.uniform1f(u.u_depth, depth);
+    gl.uniform1f(u.u_bend, bendPx);
+    gl.uniform1f(u.u_split, 0.2 * state.dispersion);
+    gl.uniform1f(u.u_soft, Math.log2(Math.max(1, 2.5 * totalBlur * scaleDpr)));
+    gl.uniform1f(u.u_finest, Math.log2(Math.max(texels, 1e-3)));
+    gl.uniform2f(u.u_origin, originX, originY);
+    gl.uniform2f(u.u_span, spanX, spanY);
+    gl.uniform1f(u.u_sat, sat);
+    gl.uniform1f(u.u_gain, gain);
+    gl.uniform4f(u.u_bgMask, bgInfo.mask[0], bgInfo.mask[1], bgInfo.mask[2], bgInfo.mask[3]);
+    gl.uniform4f(u.u_tint, tint[0], tint[1], tint[2], tint[3]);
+    gl.uniform4f(u.u_edgeColor, edge[0], edge[1], edge[2], edge[3]);
+    gl.uniform1f(u.u_rimShine, rimShine);
+    gl.uniform1f(u.u_dpr, scaleDpr);
+
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    if (entry.canvas.width !== w || entry.canvas.height !== h) {
+      entry.canvas.width = w;
+      entry.canvas.height = h;
+    } else {
+      entry.ctx.clearRect(0, 0, w, h);
+    }
+    // WebGL 原点在左下，复制时从 st.canvas.height - h 截取
+    entry.ctx.drawImage(st.canvas, 0, st.canvas.height - h, w, h, 0, 0, w, h);
+
+    if (el.getAttribute('data-lg-drawn') !== 'whole') el.setAttribute('data-lg-drawn', 'whole');
+    return true;
+  }
+
+  /* -------------------------------------------------- 主渲染调度（按需唤醒） */
+  var rafId = 0;
+  var wakeUntil = 0;
+  var engineMode = 'frost'; // 'webgl2' | 'svg' | 'frost'
+  var rootObs = null;
+  var isTornDown = false;
+
+  function applyRootVars() {
+    var root = document.documentElement;
+    if (!isSkinActive()) {
+      if (root.classList.contains('urppp-lg-clear')) root.classList.remove('urppp-lg-clear');
+      ['--lg-blur', '--lg-blur-modal', '--lg-glass-bend', '--lg-glass-dispersion', '--lg-rim-shine'].forEach(function (p) {
+        if (root.style.getPropertyValue(p)) root.style.removeProperty(p);
       });
-    }
-    var id = installFilter(el, item.w, item.h, radius, item.big ? 0.28 : RES);
-    // 弹窗的模糊压小一点，否则折射被糊掉
-    var isModal = el.classList.contains('uc-modal') || el.classList.contains('cal-dialog');
-    var blurPx = isModal ? Math.min(state.blur, 2) : state.blur;
-    var chain = 'url(#' + id + ') blur(' + blurPx + 'px) saturate(1.3) brightness(1.02)';
-    try {
-      el.style.setProperty('-webkit-backdrop-filter', chain, 'important');
-      el.style.setProperty('backdrop-filter', chain, 'important');
-      el.setAttribute('data-urppp-lg', 'on');
-    } catch (e) { /* ignore */ }
-    applied.set(el, id);
-  }
-
-  function release(el) {
-    var id = applied.get(el);
-    if (id) { removeFilter(id); applied.delete(el); }
-    sizes.delete(el);
-    el.removeAttribute('data-urppp-lg');
-    var prev = saved.get(el);
-    if (prev) {
-      try {
-        if (prev.bf) el.style.setProperty('backdrop-filter', prev.bf, prev.priority || '');
-        else el.style.removeProperty('backdrop-filter');
-        if (prev.wbf) el.style.setProperty('-webkit-backdrop-filter', prev.wbf, '');
-        else el.style.removeProperty('-webkit-backdrop-filter');
-      } catch (e) { /* ignore */ }
-      saved.delete(el);
-    }
-  }
-
-  function clearAll() {
-    Array.from(applied.keys()).forEach(release);
-    applied.clear();
-    saved.clear();
-    if (defs && defs.parentNode) defs.parentNode.removeChild(defs);
-    defs = null;
-    document.documentElement.classList.remove('urppp-lg-on');
-  }
-
-  /* --------------------------------------------------------- 调度与观察 */
-  var lastRun = 0;
-  var timer = 0;
-  var lastSig = '';
-
-  function shouldRun() {
-    return supported && state.on && (!state.auto || themeActive());
-  }
-
-  // 设置项只在液态玻璃主题下出现；换到别的主题就收起来，
-  // 否则用户装了插件却在任何主题里都能看到这组开关。
-  function syncSectionVisibility() {
-    var show = themeActive() || !state.auto;
-    var sec = document.getElementById(SEC_ID);
-    if (!show) { if (sec) sec.remove(); return; }
-    if (!sec) ensureSection(); else sync();
-  }
-
-  function refresh(force) {
-    lastRun = Date.now();
-    if (!shouldRun()) {
-      if (applied.size || (defs && defs.isConnected)) clearAll();
-      lastSig = '';
-      syncSectionVisibility();
+      if (rootObs) rootObs.takeRecords();
       return;
     }
-    document.documentElement.classList.add('urppp-lg-on');
-
-    var targets = collect();
-    var sig = targets.map(function (t) { return t.el.__lgKey + ':' + t.w + 'x' + t.h; }).join('|');
-    if (!force && sig === lastSig) return;
-    lastSig = sig;
-
-    var keep = new Set(targets.map(function (t) { return t.el; }));
-    Array.from(applied.keys()).forEach(function (el) {
-      if (!keep.has(el)) release(el);
-    });
-    targets.forEach(function (t) {
-      if (!t.el.__lgKey) t.el.__lgKey = 'g' + (seq++);
-      var stamp = t.w + 'x' + t.h;
-      if (!applied.has(t.el) || sizes.get(t.el) !== stamp) {
-        sizes.set(t.el, stamp);
-        apply(t);
+    isTornDown = false;
+    var wantClear = !!state.clear;
+    if (root.classList.contains('urppp-lg-clear') !== wantClear) root.classList.toggle('urppp-lg-clear', wantClear);
+    var pairs = [
+      ['--lg-blur', state.uiBlur + 'px'],
+      ['--lg-blur-modal', state.modalBlur + 'px'],
+      ['--lg-glass-bend', state.bend.toFixed(2)],
+      ['--lg-glass-dispersion', state.dispersion.toFixed(2)],
+      ['--lg-rim-shine', state.rim.toFixed(2)]
+    ];
+    for (var i = 0; i < pairs.length; i++) {
+      if (root.style.getPropertyValue(pairs[i][0]).trim() !== pairs[i][1]) {
+        root.style.setProperty(pairs[i][0], pairs[i][1]);
       }
-      if (ro) ro.observe(t.el);
-    });
-    syncSectionVisibility();
-  }
-
-  function schedule(delay, force) {
-    clearTimeout(timer);
-    var wait = Math.max(delay || 0, lastRun + MIN_GAP - Date.now(), 0);
-    timer = setTimeout(function () { refresh(force); }, wait);
-  }
-
-  var ro = null;
-  if (typeof ResizeObserver === 'function') {
-    ro = new ResizeObserver(function (entries) {
-      var changed = entries.some(function (e) { return applied.has(e.target); });
-      if (changed) schedule(180, true);
-    });
-  }
-
-  var SELECTOR = GROUPS.join(',');
-
-  // 清掉已经脱离文档的登记项。重渲染后旧节点还在 map 里占着名额，
-  // 新节点就会因为「已满」挂不上，直到 600ms 后那轮 refresh 才回收。
-  function prune() {
-    applied.forEach(function (id, el) {
-      if (!el.isConnected) release(el);
-    });
-  }
-
-  function matchesAny(el) {
-    try { return !!(el.matches && el.matches(SELECTOR)); } catch (e) { return false; }
-  }
-
-  // 新增节点立刻补上滤镜，不等节流；名额满了就交给下一轮 refresh 统一排序
-  function adopt(node) {
-    if (!shouldRun()) return;
-    prune();
-    if (applied.size >= MAX_TARGETS) return;
-    var candidates = [];
-    if (matchesAny(node)) candidates.push(node);
-    if (node.querySelectorAll) {
-      var inner = node.querySelectorAll(SELECTOR);
-      for (var i = 0; i < inner.length; i++) candidates.push(inner[i]);
     }
-    candidates.forEach(function (el) {
-      if (applied.has(el) || !el.isConnected) return;
-      if (applied.size >= MAX_TARGETS) return;
-      var r = measure(el);
-      if (!r) return;
-      var item = { el: el, w: Math.round(r.width), h: Math.round(r.height), big: r.width * r.height > BIG_AREA };
-      el.__lgKey = el.__lgKey || ('g' + (seq++));
-      sizes.set(el, item.w + 'x' + item.h);
-      apply(item);
-      if (ro) ro.observe(el);
-    });
+    if (rootObs) rootObs.takeRecords();
   }
 
-  // 重建可能分几帧完成，单靠一次 adopt 会漏掉后插入的节点；
-  // 下一帧再扫一遍，把还没挂上的补上（只在有缺口时才跑）。
-  var sweepTries = 0;
-  function sweep() {
-    if (!shouldRun()) { sweepTries = 0; return; }
-    prune();
-    var nodes = document.querySelectorAll(SELECTOR);
-    for (var i = 0; i < nodes.length && applied.size < MAX_TARGETS; i++) {
-      var el = nodes[i];
-      if (applied.has(el) || !el.isConnected) continue;
-      var r = measure(el);
-      if (!r) continue;
-      el.__lgKey = el.__lgKey || ('g' + (seq++));
-      sizes.set(el, Math.round(r.width) + 'x' + Math.round(r.height));
-      apply({ el: el, w: Math.round(r.width), h: Math.round(r.height), big: r.width * r.height > BIG_AREA });
-      if (ro) ro.observe(el);
+  function renderFrame() {
+    rafId = 0;
+    if (!isSkinActive()) {
+      teardownAll();
+      return;
     }
-    // 还有没挂上的（多半是刚插入、布局未完成），再等两帧重试，最多 10 次
-    var still = 0;
-    nodes = document.querySelectorAll(SELECTOR);
-    for (var j = 0; j < nodes.length; j++) {
-      if (!nodes[j].hasAttribute('data-urppp-lg')) still += 1;
+
+    ensureSection();
+
+    if (!state.on || reducedTransparency()) {
+      teardownDrawnAll();
+      clearSvgAll();
+      engineMode = 'frost';
+      syncTip();
+      return;
     }
-    if (still > 0 && sweepTries < 10) {
-      sweepTries += 1;
-      requestAnimationFrame(sweep);
+
+    var useWebGL = hasCustomBg() && ensureBgTexture();
+    var targets = collectTargets();
+    var targetSet = new Set();
+    var drewAny = false;
+
+    if (useWebGL) {
+      if (svgApplied.size) clearSvgAll();
+      engineMode = 'webgl2';
+      var bgInfo = readBgMaskAndBlur();
+      var rootStyle = getComputedStyle(document.documentElement);
+
+      for (var i = 0; i < targets.length; i++) {
+        var t = targets[i];
+        targetSet.add(t.el);
+        var entry = drawnEntries.get(t.el) || createLayerFor(t.el, t.role);
+        entry.role = t.role;
+        if (drawSurfaceWebGL(entry, t.rect, t.ow, t.oh, t.cs, bgInfo, rootStyle)) drewAny = true;
+      }
+      // 回收已离开视口或卸载的元素
+      drawnEntries.forEach(function (_, el) {
+        if (!targetSet.has(el)) removeLayerFor(el);
+      });
+      activeDrawnCount = drawnEntries.size;
     } else {
-      sweepTries = 0;
+      if (drawnEntries.size) teardownDrawnAll();
+      // 无自定义背景：仅在 Chromium 上对悬浮覆盖层启用轻量灰度双通道 SVG 折射
+      if (svgBackdropOk && state.bend > 0.05) {
+        engineMode = 'svg';
+        var keepSvg = new Set();
+        var count = 0;
+        for (var j = 0; j < targets.length && count < 4; j++) {
+          var s = targets[j];
+          if (s.role !== 'modal' && s.role !== 'chrome') continue;
+          keepSvg.add(s.el);
+          count++;
+          var blur = s.role === 'modal' ? state.modalBlur : Math.min(state.uiBlur, 10);
+          var r = s.role === 'chrome' ? 0 : (parseFloat(s.cs.borderTopLeftRadius) || 0);
+          var fid = getSvgFilterId(s.ow, s.oh, r, state.bend);
+          var val = 'url(#' + fid + ') blur(' + blur + 'px) saturate(1.55)';
+          if (svgApplied.get(s.el) !== val) {
+            s.el.style.setProperty('backdrop-filter', val, 'important');
+            s.el.style.setProperty('-webkit-backdrop-filter', val, 'important');
+            svgApplied.set(s.el, val);
+          }
+        }
+        svgApplied.forEach(function (_, el) {
+          if (!keepSvg.has(el)) {
+            el.style.removeProperty('backdrop-filter');
+            el.style.removeProperty('-webkit-backdrop-filter');
+            svgApplied.delete(el);
+          }
+        });
+        activeDrawnCount = svgApplied.size;
+      } else {
+        if (svgApplied.size) clearSvgAll();
+        engineMode = 'frost';
+        activeDrawnCount = 0;
+      }
+    }
+
+    syncTip();
+
+    if (drewAny || performance.now() < wakeUntil) {
+      rafId = requestAnimationFrame(renderFrame);
     }
   }
 
-  var mo = null;
-  function startObserve() {
-    if (mo || typeof MutationObserver !== 'function') return;
-    mo = new MutationObserver(function (records) {
-      // 只关心「有没有新元素进来」和「主题/暗色类名变化」，其余一律忽略，
-      // 否则站点每切一次 class 都会触发一次全量收集。
-      for (var i = 0; i < records.length; i++) {
-        var r = records[i];
-        if (r.type === 'childList') {
-          var touched = false;
-          // 先把被移除的卡片占用的名额还回来：重渲染时新旧卡片会短暂共存，
-          // 名额被旧节点占满，新卡片就挂不上，用户看到的就是「先糊一下」。
-          if (r.removedNodes && r.removedNodes.length) {
-            for (var q = 0; q < r.removedNodes.length; q++) {
-              var gone = r.removedNodes[q];
-              if (gone.nodeType !== 1) continue;
-              // 只是移动位置（remove+insert 同一批）的节点仍然连接着，
-              // 这时摘掉滤镜会白闪一次，放过它。
-              if (gone.isConnected) continue;
-              if (applied.has(gone)) { release(gone); }
-              if (gone.querySelectorAll) {
-                gone.querySelectorAll('[data-urppp-lg="on"]').forEach(function (el) {
-                  if (applied.has(el)) release(el);
-                });
-              }
-              touched = true;
-            }
-          }
-          if (r.addedNodes && r.addedNodes.length) {
-            for (var k = 0; k < r.addedNodes.length; k++) {
-              if (r.addedNodes[k].nodeType === 1) adopt(r.addedNodes[k]);
-            }
-            touched = true;
-          }
-          if (touched) {
-            requestAnimationFrame(sweep);
-            schedule(600);
-          }
-          return;
-        }
-        if (r.type === 'attributes' && (r.target === document.documentElement || r.target === document.body)) {
-          schedule(500);
-          return;
-        }
-      }
-    });
-    mo.observe(document.body || document.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['class', 'data-urppp-skin']
-    });
+  function wake(durationMs) {
+    if (!isSkinActive()) return;
+    var until = performance.now() + (durationMs || 260);
+    if (until > wakeUntil) wakeUntil = until;
+    if (!rafId) rafId = requestAnimationFrame(renderFrame);
   }
 
-  // 弹窗/抽屉这类是靠点击后加 class 打开的，不产生会被观察到的节点变更。
-  // 点击后补一次扫描，让打开的面板也能拿到折射。
-  document.addEventListener('click', function () {
-    sweep();
-    requestAnimationFrame(sweep);
-    setTimeout(sweep, 120);
-    setTimeout(sweep, 500);
-  }, true);
+  function teardownAll() {
+    if (isTornDown) return;
+    isTornDown = true;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    wakeUntil = 0;
+    teardownDrawnAll();
+    clearSvgAll();
+    applyRootVars();
+    removeSection();
+    engineMode = 'frost';
+  }
 
-  window.addEventListener('resize', function () { schedule(320, true); }, { passive: true });
-  window.addEventListener('pageshow', function () { schedule(400); });
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) schedule(600);
-  });
-
-  /* ------------------------------------------------------------ 设置界面 */
-  var SEC_ID = 'urppp-lg-sec';
-  var ROWS = [
-    { key: 'on', type: 'toggle', label: '边缘折射' },
-    { key: 'clear', type: 'toggle', label: '透明（不染色）' },
-    { key: 'auto', type: 'toggle', label: '仅在本主题下生效' },
-    { key: 'strength', type: 'range', label: '强度', min: 0, max: 100, step: 1 },
-    { key: 'blur', type: 'range', label: '折射模糊', min: 0, max: 12, step: 1 },
-    { key: 'uiBlur', type: 'range', label: '界面模糊', min: 0, max: 24, step: 1 }
-  ];
-
-  /* 分区样式自己带，不依赖主题：换到别的主题、或主题没写这段 CSS 时，
-     布局也不会散（按钮压字、滑块重叠）。 */
-  var SEC_CSS = [
-    '#urppp-lg-sec{display:grid;gap:2px}',
-    '#urppp-lg-sec .urppp-lg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;font-size:12.5px;color:var(--text-secondary,#555)}',
-    '#urppp-lg-sec .urppp-lg-row>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '#urppp-lg-sec .urppp-lg-toggle{flex:0 0 auto;min-width:62px;height:26px;padding:0 10px;border-radius:8px;',
-    'border:1px solid var(--border,#ddd);background:var(--input-bg,rgba(128,128,128,.12));color:var(--text,#111);',
-    'font:inherit;font-size:12px;line-height:1;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease}',
-    '#urppp-lg-sec .urppp-lg-toggle:hover{border-color:var(--primary,#2b231e)}',
-    '#urppp-lg-sec .urppp-lg-toggle.ac{background:var(--primary,#2b231e);border-color:transparent;color:#fff}',
-    '#urppp-lg-sec .urppp-lg-slider{display:grid;grid-template-columns:46px 1fr;align-items:center;gap:10px;padding:6px 0;font-size:12.5px;color:var(--text-secondary,#555)}',
-    '#urppp-lg-sec .urppp-lg-slider input[type=range]{width:100%;height:16px;accent-color:var(--primary,#2b231e)}',
-    '#urppp-lg-sec .urppp-lg-tip{margin:8px 0 0;font-size:11.5px;line-height:1.5;color:var(--text-muted,#888)}'
-  ].join('\n');
-
-  function injectStyle() {
-    if (document.getElementById('urppp-lg-style')) return;
+  /* -------------------------------------------------- 设置面板注入（主题独占） */
+  function injectPluginStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    var css = [
+      '#' + SEC_ID + ' .urppp-lg-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}',
+      '#' + SEC_ID + ' .urppp-lg-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--border,rgba(0,0,0,.1));background:var(--lg-within,rgba(0,0,0,.05));color:var(--text,#1D1D1F);font-size:12.5px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s,color .15s}',
+      '#' + SEC_ID + ' .urppp-lg-toggle:hover{background:var(--lg-within-hover,rgba(0,0,0,.09))}',
+      '#' + SEC_ID + ' .urppp-lg-toggle.ac{background:var(--primary,#0071E3);border-color:transparent;color:#FFFFFF}',
+      '#' + SEC_ID + ' .urppp-lg-toggle em{font-style:normal;font-size:11px;opacity:.85}',
+      '#' + SEC_ID + ' .urppp-lg-presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}',
+      '#' + SEC_ID + ' .urppp-lg-preset{padding:5px 10px;border-radius:999px;border:1px solid var(--border,rgba(0,0,0,.1));background:transparent;color:var(--text-secondary,#6E6E73);font-size:11.5px;font-weight:500;cursor:pointer;transition:background .15s,color .15s,border-color .15s}',
+      '#' + SEC_ID + ' .urppp-lg-preset:hover{background:var(--lg-within,rgba(0,0,0,.05));color:var(--text,#1D1D1F)}',
+      '#' + SEC_ID + ' .urppp-lg-sliders{display:grid;gap:8px}',
+      '#' + SEC_ID + ' .urppp-lg-row{display:grid;grid-template-columns:86px 1fr 44px;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary,#6E6E73)}',
+      '#' + SEC_ID + ' .urppp-lg-row input[type="range"]{width:100%;margin:0;accent-color:var(--primary,#0071E3);cursor:pointer}',
+      '#' + SEC_ID + ' .urppp-lg-val{text-align:right;font-variant-numeric:tabular-nums;color:var(--text,#1D1D1F);font-size:11.5px;font-weight:600}',
+      '#' + SEC_ID + ' .urppp-lg-tip{margin:10px 0 0;font-size:11.5px;line-height:1.45;color:var(--text-muted,#8E8E93)}'
+    ].join('\n');
+    if (host && typeof host.addStyle === 'function') {
+      try { host.addStyle(css); return; } catch (e) { /* fallback */ }
+    }
     var st = document.createElement('style');
-    st.id = 'urppp-lg-style';
-    st.textContent = SEC_CSS;
+    st.id = STYLE_ID;
+    st.textContent = css;
     (document.head || document.documentElement).appendChild(st);
   }
 
-  function ensureSection() {
-    var panel = document.getElementById('urppp-settings-panel');
-    if (!panel) return null;
-    injectStyle();
-    if (panel.querySelector('#' + SEC_ID)) return panel.querySelector('#' + SEC_ID);
+  function removeSection() {
+    var sec = document.getElementById(SEC_ID);
+    if (sec) sec.remove();
+  }
 
-    var host0 = panel.querySelector('.urppp-set-pane[data-pane="theme"]') || panel.querySelector('.urppp-set-body') || panel;
+  function ensureSection() {
+    if (!isSkinActive()) {
+      removeSection();
+      return null;
+    }
+    var pane = document.querySelector('#urppp-settings-panel [data-pane="theme"]');
+    if (!pane) return null;
+    var existed = document.getElementById(SEC_ID);
+    if (existed) return existed;
+
+    injectPluginStyles();
     var sec = document.createElement('section');
-    sec.className = 'urppp-set-sec';
     sec.id = SEC_ID;
-    sec.innerHTML = ROWS.map(function (row) {
-      if (row.type === 'toggle') {
-        return '<div class="urppp-lg-row"><span>' + row.label + '</span>' +
-          '<button type="button" class="urppp-lg-toggle" data-lg-k="' + row.key + '"></button></div>';
-      }
-      return '<label class="urppp-lg-slider">' + row.label +
-        '<input type="range" min="' + row.min + '" max="' + row.max + '" step="' + row.step +
-        '" data-lg-k="' + row.key + '"></label>';
-    }).join('') + '<p class="urppp-set-tip urppp-lg-tip"></p>';
-    host0.appendChild(sec);
-    sync();
+    sec.className = 'urppp-set-sec';
+    sec.innerHTML =
+      '<h3>液态玻璃光学引擎</h3>' +
+      '<div class="urppp-lg-grid">' +
+        '<button type="button" class="urppp-lg-toggle" data-lg-toggle="on"><span>光学折射</span><em>开</em></button>' +
+        '<button type="button" class="urppp-lg-toggle" data-lg-toggle="clear"><span>晶透不染色</span><em>关</em></button>' +
+      '</div>' +
+      '<div class="urppp-lg-presets">' +
+        Object.keys(PRESETS).map(function (k) {
+          return '<button type="button" class="urppp-lg-preset" data-lg-preset="' + k + '">' + PRESETS[k].label + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="urppp-lg-sliders">' +
+        '<label class="urppp-lg-row"><span>折射弯折</span><input type="range" min="0" max="3" step="0.05" data-lg-range="bend"><span class="urppp-lg-val" data-lg-val="bend"></span></label>' +
+        '<label class="urppp-lg-row"><span>光谱色散</span><input type="range" min="0" max="2" step="0.05" data-lg-range="dispersion"><span class="urppp-lg-val" data-lg-val="dispersion"></span></label>' +
+        '<label class="urppp-lg-row"><span>界面模糊</span><input type="range" min="0" max="24" step="1" data-lg-range="uiBlur"><span class="urppp-lg-val" data-lg-val="uiBlur"></span></label>' +
+        '<label class="urppp-lg-row"><span>弹窗模糊</span><input type="range" min="0" max="12" step="0.5" data-lg-range="modalBlur"><span class="urppp-lg-val" data-lg-val="modalBlur"></span></label>' +
+        '<label class="urppp-lg-row"><span>边缘高光</span><input type="range" min="0" max="1" step="0.05" data-lg-range="rim"><span class="urppp-lg-val" data-lg-val="rim"></span></label>' +
+      '</div>' +
+      '<p class="urppp-lg-tip" id="urppp-lg-tip"></p>';
+
+    var bgSec = document.getElementById('urppp-set-background');
+    if (bgSec && bgSec.parentNode === pane) bgSec.after(sec);
+    else pane.appendChild(sec);
+
+    syncControls();
     return sec;
   }
 
-  function applyUiBlur() {
-    try {
-      var root = document.documentElement;
-      root.style.setProperty('--lg-blur', state.uiBlur + 'px');
-      root.style.setProperty('--lg-blur-modal', Math.min(state.uiBlur, 4) + 'px');
-    } catch (e) { /* ignore */ }
+  function formatVal(k, v) {
+    if (k === 'uiBlur') return Math.round(v) + 'px';
+    if (k === 'modalBlur') return Number(v).toFixed(1).replace(/\.0$/, '') + 'px';
+    return Number(v).toFixed(2);
   }
 
-  function applyClear() {
-    try { document.documentElement.classList.toggle('urppp-lg-clear', !!state.clear); } catch (e) { /* ignore */ }
+  function syncTip() {
+    var tip = document.getElementById('urppp-lg-tip');
+    if (!tip) return;
+    var msg = 'v' + VERSION + ' · ';
+    if (!state.on) {
+      msg += '光学折射已关闭，当前为纯 CSS 磨砂玻璃。';
+    } else if (engineMode === 'webgl2') {
+      msg += 'WebGL2 光学着色器运行中（已接管 ' + activeDrawnCount + ' 个玻璃表面，静止零重绘）。';
+    } else if (engineMode === 'svg') {
+      msg += '纯色底模式（悬浮层灰度双通道折射，' + activeDrawnCount + ' 个表面）；开启上方「自定义背景」可激活全界面 WebGL2 光学折射。';
+    } else {
+      msg += '纯色底磨砂模式；开启上方「自定义背景」可激活全界面 WebGL2 斜面折射与 7 采样色散。';
+    }
+    if (tip.textContent !== msg) tip.textContent = msg;
   }
 
-  function sync() {
+  function syncControls() {
     var sec = document.getElementById(SEC_ID);
     if (!sec) return;
-    sec.querySelectorAll('.urppp-lg-toggle').forEach(function (btn) {
-      var key = btn.getAttribute('data-lg-k');
-      btn.textContent = state[key] ? '已开启' : '已关闭';
-      btn.classList.toggle('ac', !!state[key]);
+    sec.querySelectorAll('[data-lg-toggle]').forEach(function (btn) {
+      var k = btn.getAttribute('data-lg-toggle');
+      var on = !!state[k];
+      btn.classList.toggle('ac', on);
+      btn.setAttribute('aria-pressed', String(on));
+      var em = btn.querySelector('em');
+      if (em) em.textContent = on ? '已开' : '已关';
     });
-    sec.querySelectorAll('input[type=range]').forEach(function (input) {
-      input.value = state[input.getAttribute('data-lg-k')];
+    sec.querySelectorAll('[data-lg-range]').forEach(function (input) {
+      var k = input.getAttribute('data-lg-range');
+      input.value = String(state[k]);
+      var valEl = sec.querySelector('[data-lg-val="' + k + '"]');
+      if (valEl) valEl.textContent = formatVal(k, state[k]);
     });
-    var tip = sec.querySelector('.urppp-lg-tip');
-    if (tip) {
-      if (!supported) tip.textContent = '当前浏览器不支持把 SVG 滤镜用于 backdrop-filter（仅 Chromium 支持），折射不生效，玻璃保持磨砂。';
-      else if (!state.auto && !themeActive()) tip.textContent = '已强制开启：当前主题没有声明液态玻璃材质，效果可能不协调。';
-      else tip.textContent = 'v' + VERSION + ' · 边缘折射由脚本生成位移图实现，同屏最多处理 ' + MAX_TARGETS + ' 个元素。';
-    }
+    syncTip();
   }
 
-  // 事件委托：面板内容被主插件重渲染时，监听不会丢
+  /* 事件委托：设置面板重渲染也不丢交互 */
   document.addEventListener('click', function (ev) {
-    var btn = ev.target && ev.target.closest && ev.target.closest('#' + SEC_ID + ' .urppp-lg-toggle');
-    if (!btn) return;
-    var key = btn.getAttribute('data-lg-k');
-    state[key] = !state[key];
-    kv.set(key, state[key]);
-    if (key === 'clear') applyClear();
-    if (key === 'uiBlur') applyUiBlur();
-    sync();
-    schedule(0, true);
+    var target = ev.target;
+    if (!target || !target.closest) return;
+    var toggle = target.closest('#' + SEC_ID + ' [data-lg-toggle]');
+    if (toggle) {
+      var k = toggle.getAttribute('data-lg-toggle');
+      state[k] = !state[k];
+      applyRootVars();
+      forceAllDirty();
+      syncControls();
+      persistSoon();
+      wake(300);
+      return;
+    }
+    var presetBtn = target.closest('#' + SEC_ID + ' [data-lg-preset]');
+    if (presetBtn) {
+      var p = PRESETS[presetBtn.getAttribute('data-lg-preset')];
+      if (!p) return;
+      state.on = true;
+      state.clear = p.clear;
+      state.bend = p.bend;
+      state.dispersion = p.dispersion;
+      state.uiBlur = p.uiBlur;
+      state.modalBlur = p.modalBlur;
+      state.rim = p.rim;
+      applyRootVars();
+      forceAllDirty();
+      syncControls();
+      persistSoon();
+      wake(300);
+      return;
+    }
+    // 任意点击可能触发弹窗/侧栏/选项卡切换，唤醒短时跟踪
+    if (isSkinActive()) wake(480);
   }, true);
 
   document.addEventListener('input', function (ev) {
     var input = ev.target;
-    if (!input || !input.matches || !input.matches('#' + SEC_ID + ' input[type=range]')) return;
-    var key = input.getAttribute('data-lg-k');
-    state[key] = Number(input.value);
-    kv.set(key, state[key]);
-    if (key === 'uiBlur') { applyUiBlur(); sync(); return; }
-    sync();
-    schedule(220, true);
+    if (!input || !input.matches || !input.matches('#' + SEC_ID + ' [data-lg-range]')) return;
+    var k = input.getAttribute('data-lg-range');
+    state[k] = Number(input.value);
+    var valEl = document.querySelector('#' + SEC_ID + ' [data-lg-val="' + k + '"]');
+    if (valEl) valEl.textContent = formatVal(k, state[k]);
+    applyRootVars();
+    forceAllDirty();
+    persistSoon();
+    wake(160);
   }, true);
 
-  /* ---------------------------------------------------------------- 注册 */
-  function enable() { state.on = true; kv.set('on', true); sync(); schedule(0, true); }
-  function disable() { state.on = false; kv.set('on', false); sync(); schedule(0, true); }
+  /* -------------------------------------------------------------- 生命周期观察 */
+  function startObservers() {
+    // 监听 <html> 皮肤/暗色/自定义背景变化
+    rootObs = new MutationObserver(function () {
+      if (!isSkinActive()) {
+        teardownAll();
+        return;
+      }
+      isTornDown = false;
+      applyRootVars();
+      ensureBgTexture();
+      forceAllDirty();
+      wake(420);
+    });
+    rootObs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-urppp-skin', 'class', 'style']
+    });
+
+    // 监听节点增删与关键弹窗/抽屉的 class 变化（不监听全局 style，避免抖动）
+    var bodyObs = new MutationObserver(function (mutations) {
+      if (!isSkinActive()) return;
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        if (m.type === 'childList') {
+          // 忽略我们自己插入的 .urppp-lg-drawn 或 #urppp-lg-sec
+          var own = false;
+          for (var a = 0; a < m.addedNodes.length; a++) {
+            var n = m.addedNodes[a];
+            if (n.nodeType === 1 && (n.classList.contains('urppp-lg-drawn') || n.id === SEC_ID || n.id === SVG_ID)) {
+              own = true; break;
+            }
+          }
+          if (!own) { wake(420); return; }
+        } else if (m.type === 'attributes') {
+          var t = m.target;
+          if (t && t.nodeType === 1 && (
+            t.id === 'urppp-clean-root' || t.id === 'urppp-settings-panel' ||
+            t.id === 'urppp-cal-modal' || t.id === 'sidebar' ||
+            t.classList.contains('uc-modal') || t.classList.contains('modal')
+          )) {
+            wake(480);
+            return;
+          }
+        }
+      }
+    });
+    if (document.body) {
+      bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    }
+
+    // 滚动、窗口缩放、过渡动画按需唤醒
+    window.addEventListener('scroll', function () { if (isSkinActive()) wake(200); }, { capture: true, passive: true });
+    window.addEventListener('resize', function () { if (isSkinActive()) { forceAllDirty(); wake(300); } }, { passive: true });
+    document.addEventListener('transitionstart', function () { if (isSkinActive()) wake(400); }, { capture: true, passive: true });
+    document.addEventListener('animationstart', function () { if (isSkinActive()) wake(420); }, { capture: true, passive: true });
+  }
+
+  /* ------------------------------------------------------------------ 注册 */
+  function enable() {
+    state.on = true;
+    applyRootVars();
+    syncControls();
+    persistSoon();
+    wake(300);
+  }
+  function disable() {
+    state.on = false;
+    applyRootVars();
+    syncControls();
+    persistSoon();
+    wake(100);
+  }
 
   if (host) {
     try {
       host.register({
         id: ID,
         type: 'plugin',
-        name: '液态玻璃折射',
-        description: '为液态玻璃主题提供边缘折射',
+        name: '液态玻璃光学引擎',
+        description: '基于 Glisse WebGL2 单通道着色器的液态玻璃折射、色散与定向高光引擎',
         author: 'Chao_Lan',
         version: VERSION,
         subpanels: {
@@ -686,7 +1262,7 @@
             open: function () {
               var sec = ensureSection();
               if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'center' });
-              sync();
+              syncControls();
             }
           }
         }
@@ -696,33 +1272,35 @@
 
   try {
     if (typeof GM_registerMenuCommand === 'function') {
-      GM_registerMenuCommand('URP++ 液态玻璃：开启边缘折射', enable);
-      GM_registerMenuCommand('URP++ 液态玻璃：关闭边缘折射', disable);
+      GM_registerMenuCommand('URP++ 液态玻璃：开启光学折射', enable);
+      GM_registerMenuCommand('URP++ 液态玻璃：关闭光学折射', disable);
     }
   } catch (e) { /* ignore */ }
 
   window.__urpppLiquidGlass = {
     version: VERSION,
-    refresh: function () { schedule(0, true); },
+    refresh: function () { forceAllDirty(); wake(260); },
     enable: enable,
     disable: disable,
     state: function () {
-      return Object.assign({}, state, { supported: supported, applied: applied.size, res: RES, max: MAX_TARGETS });
+      return Object.assign({}, state, {
+        engine: engineMode,
+        skinActive: isSkinActive(),
+        customBg: hasCustomBg(),
+        applied: activeDrawnCount,
+        webgl: !webglDisabled
+      });
     }
   };
 
-  /* ------------------------------------------------------------ 启动 */
+  /* ------------------------------------------------------------------ 启动 */
   function boot() {
-    applyClear();
-    applyUiBlur();
-    startObserve();
-    schedule(120);
-    // 设置面板是懒创建的：出现后再补分区，并用观察器兜住重渲染
-    var secTimer = setInterval(function () {
-      if (!(themeActive() || !state.auto)) return;
-      if (ensureSection()) clearInterval(secTimer);
-    }, 600);
-    setTimeout(function () { clearInterval(secTimer); }, 30000);
+    applyRootVars();
+    startObservers();
+    if (isSkinActive()) {
+      ensureBgTexture();
+      wake(500);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
