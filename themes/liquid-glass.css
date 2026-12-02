@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.0.15
+ * URP++ 主题：液态玻璃（liquid-glass） v2.0.16
  * 作用域：html[data-urppp-skin="liquid-glass"]
  *
  * 架构（基于 Glisse / Apple Liquid Glass 分层原则）：
@@ -963,6 +963,10 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-score-pane h5{color:v
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{
   opacity:1!important;
   animation:lgCardIn .36s cubic-bezier(.22,1,.36,1) both!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root.uc-settled .uc-card{
+  animation:none!important;
+  will-change:auto!important;
 }
 @keyframes lgCardIn{
   from{transform:translateY(10px) scale(.992);}

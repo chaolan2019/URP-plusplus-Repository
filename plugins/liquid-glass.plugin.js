@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.14
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.16
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
  *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
@@ -17,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.14';
+  var VERSION = '2.0.16';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -1120,11 +1120,13 @@
             (isOv || !offscreenCards.has(item.el));
 
           if (allowSvg) {
-            // 色散分级：紧凑弹窗与低模糊晶透卡用对称 3-pass RGB；大尺寸设置面板用 2-pass 红青；常规磨砂卡用 1-pass RG
+            // 色散分级：紧凑弹窗与中小晶透卡用对称 3-pass RGB；大尺寸设置面板用 2-pass 红青；
+            // 清爽模式巨型滚动卡（>22万逻辑像素，如课表/成绩/服务）保留 1-pass 完整斜面折射，防止 GPU 带宽打满
             var dispMode = 0;
+            var isLargeCard = !isOv && (item.ow * item.oh) > 220000;
             if (state.dispersion > 0.05) {
               if (isPanel) dispMode = state.dispersion >= 0.45 ? 2 : 0;
-              else if (isOv || state.uiBlur <= 6) dispMode = 3;
+              else if (isOv || (!isLargeCard && state.uiBlur <= 6)) dispMode = 3;
             }
             var fid = getSvgFilterId(item.ow, item.oh, radius, state.bend, dispMode ? state.dispersion : 0, isOv, dispMode);
             // 先折射清晰背景再施加磨砂模糊，保留 Apple Liquid Glass 锐利斜面弯折细节
@@ -1474,11 +1476,16 @@
       for (var i = 0; i < mutations.length; i++) {
         var m = mutations[i];
         if (m.type === 'childList') {
-          // 忽略我们自己插入的 .urppp-lg-drawn / .urppp-lg-rim / #urppp-lg-sec
+          // 忽略我们自己插入的节点以及主脚本动态背景迁转层
           var own = false;
           for (var a = 0; a < m.addedNodes.length; a++) {
             var n = m.addedNodes[a];
-            if (n.nodeType === 1 && (n.classList.contains('urppp-lg-drawn') || n.classList.contains('urppp-lg-rim') || n.id === SEC_ID || n.id === SVG_ID)) {
+            if (n.nodeType === 1 && (
+              n.classList.contains('urppp-lg-drawn') || n.classList.contains('urppp-lg-rim') ||
+              n.id === SEC_ID || n.id === SVG_ID ||
+              n.id === 'urppp-bg-svg-layer' || n.id === 'urppp-bg-video-layer' ||
+              n.classList.contains('urppp-bg-video-layer')
+            )) {
               own = true; break;
             }
           }
@@ -1501,6 +1508,20 @@
     if (document.body) {
       bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
+    // #urppp-clean-root 挂在 <html> 下而非 <body> 下，需单独挂接观察以捕获清爽模式内部渲染与弹窗变化
+    var observedCleanRoot = null;
+    function bindCleanRootObserver() {
+      var cr = document.getElementById('urppp-clean-root');
+      if (cr && cr !== observedCleanRoot) {
+        observedCleanRoot = cr;
+        bodyObs.observe(cr, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+      }
+    }
+    bindCleanRootObserver();
+    var docChildObs = new MutationObserver(function () {
+      bindCleanRootObserver();
+    });
+    docChildObs.observe(document.documentElement, { childList: true });
 
     // 仅非 Chromium 回退到 WebGL2 时监听 scroll / transition / animation；
     // Chromium 走 GPU 合成器原生折射，滚动与悬停动画期间 0 次 JS 回调与布局读取
