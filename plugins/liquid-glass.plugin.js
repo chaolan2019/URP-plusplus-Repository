@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.16
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.17
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
  *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
@@ -17,13 +17,21 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.16';
+  var VERSION = '2.0.17';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
 
   var host = (typeof window.__urpppPlugin === 'object' && window.__urpppPlugin) || null;
   var lowEnd = (navigator.hardwareConcurrency || 8) <= 4;
+
+  function isMobileDevice() {
+    try {
+      if (document.documentElement && document.documentElement.classList.contains('urppp-mobile')) return true;
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 900) return true;
+      return /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || '');
+    } catch (e) { return false; }
+  }
 
   /* ------------------------------------------------------------------ 存储 */
   var kv = (function () {
@@ -55,12 +63,17 @@
   var state = {
     on: readBool('on', true),
     clear: readBool('clear', false),
+    mobileLite: readBool('mobileLite', true),
     bend: readNum('bend', 1.85, 0, 3.0),
     dispersion: readNum('dispersion', 0.72, 0, 2.0),
     uiBlur: readNum('uiBlur', 10, 0, 24),
     modalBlur: readNum('modalBlur', 2.0, 0, 12),
     rim: readNum('rim', 0.44, 0, 1.0)
   };
+
+  function isMobileLiteActive() {
+    return isMobileDevice() && !!state.mobileLite;
+  }
 
   var saveTimer = 0;
   function persistSoon() {
@@ -503,12 +516,12 @@
   }
 
   // 像素对齐 RG 位移贴图（A=255 避免 Chromium 预乘偏移，中心 R=G=B=128 零偏移，边缘精确 Apple 斜面曲率）
-  // 卡片贴图 <=160px、浮层 <=240px 保持轻量纹理带宽，同时放宽 maxPull 上限使 0..3.0 弯折滑块全程不削顶
-  function buildDisplacementMap(w, h, radius, depth, bend, isOverlay) {
-    var ratio = isOverlay ? 0.34 : 0.24;
-    var maxSide = isOverlay ? 240 : 160;
-    var cols = clamp(Math.round(w * ratio), 40, maxSide);
-    var rows = clamp(Math.round(h * ratio), 40, maxSide);
+  // 卡片贴图 <=128px、大卡 <=112px、浮层 <=200px 控制纹理带宽；移动端静止小浮层压至 <=96px
+  function buildDisplacementMap(w, h, radius, depth, bend, isOverlay, compact) {
+    var ratio = compact ? 0.18 : (isOverlay ? 0.30 : 0.22);
+    var maxSide = compact ? 96 : (isOverlay ? 200 : 128);
+    var cols = clamp(Math.round(w * ratio), 36, maxSide);
+    var rows = clamp(Math.round(h * ratio), 36, maxSide);
     var hw = w / 2, hh = h / 2;
     var r = clamp(radius, 0, Math.min(hw, hh));
     var turn = Math.min(Math.max(r, depth), Math.min(hw, hh));
@@ -517,7 +530,7 @@
     var ctx = c.getContext('2d');
     var img = ctx.createImageData(cols, rows);
     var d = img.data;
-    var capPull = isOverlay ? 44 : 36;
+    var capPull = compact ? 18 : (isOverlay ? 40 : 28);
     var maxPull = clamp(Math.abs(bend) * depth * 0.82, 4, capPull);
 
     for (var row = 0; row < rows; row++) {
@@ -555,7 +568,7 @@
     return { href: c.toDataURL(), scale: maxPull * 2 };
   }
 
-  function getSvgFilterId(w, h, radius, bend, dispersion, isOverlay, dispMode) {
+  function getSvgFilterId(w, h, radius, bend, dispersion, isOverlay, dispMode, compact) {
     // 按 8px 分桶量化尺寸，减少缩放或内容展开时重复生成位移贴图
     var qw = Math.max(24, Math.ceil(w / 8) * 8);
     var qh = Math.max(24, Math.ceil(h / 8) * 8);
@@ -563,13 +576,13 @@
     var qb = Math.round(bend * 10);
     var qd = Math.round((dispersion || 0) * 10);
     var dm = dispMode || 0; // 0=1-pass RG, 2=2-pass R/GB, 3=3-pass RGB
-    var key = (isOverlay ? 'O_' : 'C_') + dm + '_' + qw + 'x' + qh + '_' + qr + '_' + qb + '_' + qd;
+    var key = (compact ? 'M_' : (isOverlay ? 'O_' : 'C_')) + dm + '_' + qw + 'x' + qh + '_' + qr + '_' + qb + '_' + qd;
     if (svgFilterCache.has(key)) return svgFilterCache.get(key);
 
     var depth = isOverlay
-      ? clamp(Math.min(qw, qh) * 0.12, 14, 28)
-      : clamp(Math.min(qw, qh) * 0.11, 12, 24);
-    var map = buildDisplacementMap(qw, qh, qr, depth, bend, isOverlay);
+      ? clamp(Math.min(qw, qh) * 0.12, 14, 26)
+      : clamp(Math.min(qw, qh) * 0.11, 12, 22);
+    var map = buildDisplacementMap(qw, qh, qr, depth, bend, isOverlay, compact);
     var ns = 'http://www.w3.org/2000/svg';
     var fid = 'urppp-lg-f' + (++svgSeq);
     var f = document.createElementNS(ns, 'filter');
@@ -1042,6 +1055,7 @@
     if (!isSkinActive()) {
       if (root.classList.contains('urppp-lg-clear')) root.classList.remove('urppp-lg-clear');
       if (root.classList.contains('urppp-lg-webgl')) root.classList.remove('urppp-lg-webgl');
+      if (root.classList.contains('urppp-lg-mobile-lite')) root.classList.remove('urppp-lg-mobile-lite');
       ['--lg-blur', '--lg-blur-modal', '--lg-glass-bend', '--lg-glass-dispersion', '--lg-rim-shine'].forEach(function (p) {
         if (root.style.getPropertyValue(p)) root.style.removeProperty(p);
       });
@@ -1051,6 +1065,8 @@
     isTornDown = false;
     var wantClear = !!state.clear;
     if (root.classList.contains('urppp-lg-clear') !== wantClear) root.classList.toggle('urppp-lg-clear', wantClear);
+    var wantMobileLite = isMobileLiteActive();
+    if (root.classList.contains('urppp-lg-mobile-lite') !== wantMobileLite) root.classList.toggle('urppp-lg-mobile-lite', wantMobileLite);
     var pairs = [
       ['--lg-blur', state.uiBlur + 'px'],
       ['--lg-blur-modal', state.modalBlur + 'px'],
@@ -1090,16 +1106,16 @@
       }
 
       var snap = (styleDirty || !cachedRoot) ? refreshRootSnapshot() : cachedRoot;
-      var satStr = snap.sat.toFixed(2);
-      var gainSuffix = Math.abs(snap.gain - 1) >= 0.05 ? (' brightness(' + snap.gain.toFixed(2) + ')') : '';
+      var mobileLite = isMobileLiteActive();
+      var satStr = (mobileLite ? Math.min(snap.sat, 1.35) : snap.sat).toFixed(2);
       var drewAny = false;
 
-      // 主引擎（Chromium）：全量 GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射 + 纯 CSS 高光边（零 canvas 叠层）
+      // 主引擎（Chromium）：全量 GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射 + 定向高光边（零 canvas / 零 mask-composite）
       // 滚动与悬停期间 0 次 JS 重绘、0 帧相位割裂，原生边界弹性拉长与弹窗实景透出底层卡片天然共存
       if (svgBackdropOk) {
         setWebglRootFlag(false);
         if (drawnEntries.size) teardownDrawnAll();
-        engineMode = 'compositor';
+        engineMode = mobileLite ? 'compositor-lite' : 'compositor';
 
         var targets = collectTargets(true);
         var keepNative = new Set();
@@ -1111,28 +1127,44 @@
           var isOv = item.meta.isOverlay;
           var isPanel = item.role === 'panel';
           var isFlush = item.role === 'chrome';
-          var blurPx = isOv ? state.modalBlur : (isFlush ? Math.min(state.uiBlur, 12) : state.uiBlur);
+          var area = item.ow * item.oh;
+          var isLargeCard = !isOv && area > 200000;
+          var rawBlur = isOv ? state.modalBlur : (isFlush ? Math.min(state.uiBlur, 8) : state.uiBlur);
+          var blurPx = mobileLite ? Math.min(rawBlur, isOv ? 6 : 8) : rawBlur;
           var radius = clamp(item.meta.rawRadius, 0, Math.min(item.ow, item.oh) * 0.5);
           var filterVal = '';
 
-          // 仅明确离开视口+160px 的卡片退回纯硬件磨砂；所有可见卡片、设置面板与弹窗均保持实时折射
-          var allowSvg = !isFlush && state.bend > 0.05 &&
-            (isOv || !offscreenCards.has(item.el));
+          // 性能分级：
+          // 1. 移动端护航开启时：滚动卡片、导航栏与全屏设置面板走纯硬件轻磨砂，仅小面积静止弹窗/Toast 保留极轻 1-pass 折射；
+          // 2. 桌面端清爽模式巨型滚动卡（>20万逻辑像素，如课表卡）：常规高模糊态走纯硬件磨砂避免全卡扩边回读，
+          //    仅在低模糊晶透态（clear 或 uiBlur<=4）启用轻量化 1-pass 折射；中小卡片、设置面板与弹窗保持完整折射。
+          var allowSvg = false;
+          if (!isFlush && state.bend > 0.05) {
+            if (mobileLite) {
+              allowSvg = item.role === 'modal' && area <= 140000;
+            } else if (isOv) {
+              allowSvg = true;
+            } else if (!offscreenCards.has(item.el)) {
+              allowSvg = !isLargeCard || state.clear || state.uiBlur <= 4;
+            }
+          }
 
           if (allowSvg) {
-            // 色散分级：紧凑弹窗与中小晶透卡用对称 3-pass RGB；大尺寸设置面板用 2-pass 红青；
-            // 清爽模式巨型滚动卡（>22万逻辑像素，如课表/成绩/服务）保留 1-pass 完整斜面折射，防止 GPU 带宽打满
             var dispMode = 0;
-            var isLargeCard = !isOv && (item.ow * item.oh) > 220000;
-            if (state.dispersion > 0.05) {
+            if (!mobileLite && state.dispersion > 0.05) {
               if (isPanel) dispMode = state.dispersion >= 0.45 ? 2 : 0;
               else if (isOv || (!isLargeCard && state.uiBlur <= 6)) dispMode = 3;
             }
-            var fid = getSvgFilterId(item.ow, item.oh, radius, state.bend, dispMode ? state.dispersion : 0, isOv, dispMode);
-            // 先折射清晰背景再施加磨砂模糊，保留 Apple Liquid Glass 锐利斜面弯折细节
-            filterVal = 'url(#' + fid + ') blur(' + blurPx + 'px) saturate(' + satStr + ')' + gainSuffix;
+            var compactMap = mobileLite || isLargeCard;
+            var fid = getSvgFilterId(item.ow, item.oh, radius, state.bend, dispMode ? state.dispersion : 0, isOv, dispMode, compactMap);
+            // 先磨砂再位移（高模糊时避免对扩边后的超大缓冲区做二次全屏卷积，显著压低峰值掉帧）；低模糊晶透态保留先折射后微模糊的锐利斜面
+            if (blurPx > 4) {
+              filterVal = 'blur(' + blurPx + 'px) url(#' + fid + ') saturate(' + satStr + ')';
+            } else {
+              filterVal = 'url(#' + fid + ') blur(' + blurPx + 'px) saturate(' + satStr + ')';
+            }
           } else {
-            filterVal = 'blur(' + blurPx + 'px) saturate(' + satStr + ')' + gainSuffix;
+            filterVal = 'blur(' + blurPx + 'px) saturate(' + satStr + ')';
           }
 
           if (svgApplied.get(item.el) !== filterVal) {
@@ -1151,14 +1183,15 @@
         activeOverlayCount = keepNative.size;
         activeDrawnCount = 0;
       } else {
-        // 非 Chromium 回退（Safari / Firefox）：浮层保持原生磨砂 + CSS 高光透出卡片，底层卡片有自定义背景时走 WebGL2
-        var useWebGL = hasCustomBg() && ensureBgTexture();
+        // 非 Chromium 回退（Safari / Firefox）：
+        // 移动端（如 iOS Safari）严禁启动 WebGL2 -> 2D Canvas 逐帧拷贝引擎，直接走系统原生硬件磨砂以保证流畅度
+        var useWebGL = !mobileLite && hasCustomBg() && ensureBgTexture();
         setWebglRootFlag(useWebGL);
-        var fbTargets = collectTargets(false);
+        var fbTargets = collectTargets(mobileLite);
         var baseTargets = [];
         var overlayTargets = [];
         for (var ti = 0; ti < fbTargets.length; ti++) {
-          if (fbTargets[ti].meta.isOverlay) overlayTargets.push(fbTargets[ti]);
+          if (mobileLite || fbTargets[ti].meta.isOverlay) overlayTargets.push(fbTargets[ti]);
           else baseTargets.push(fbTargets[ti]);
         }
 
@@ -1168,7 +1201,10 @@
           keepOverlay.add(o.el);
           if (drawnEntries.has(o.el)) removeLayerFor(o.el);
 
-          var fbFilter = 'blur(' + state.modalBlur + 'px) saturate(' + satStr + ')' + gainSuffix;
+          var oBlur = o.meta.isOverlay
+            ? (mobileLite ? Math.min(state.modalBlur, 6) : state.modalBlur)
+            : Math.min(state.uiBlur, 8);
+          var fbFilter = 'blur(' + oBlur + 'px) saturate(' + satStr + ')';
           if (svgApplied.get(o.el) !== fbFilter) {
             o.el.style.setProperty('backdrop-filter', fbFilter, 'important');
             o.el.style.setProperty('-webkit-backdrop-filter', fbFilter, 'important');
@@ -1231,7 +1267,7 @@
 
       if (!fromScroll) syncTip();
 
-      if (!fromScroll && !svgBackdropOk && (drewAny || performance.now() < wakeUntil)) {
+      if (!fromScroll && !svgBackdropOk && engineMode === 'webgl2' && (drewAny || performance.now() < wakeUntil)) {
         rafId = requestAnimationFrame(function () { renderFrame(false); });
       }
     } finally {
@@ -1328,6 +1364,9 @@
       '<div class="urppp-lg-grid">' +
         '<button type="button" class="urppp-lg-toggle" data-lg-toggle="on"><span>光学折射</span><em>开</em></button>' +
         '<button type="button" class="urppp-lg-toggle" data-lg-toggle="clear"><span>晶透不染色</span><em>关</em></button>' +
+        (isMobileDevice()
+          ? '<button type="button" class="urppp-lg-toggle" style="grid-column:1/-1" data-lg-toggle="mobileLite"><span>移动端性能护航</span><em>已开</em></button>'
+          : '') +
       '</div>' +
       '<div class="urppp-lg-presets">' +
         Object.keys(PRESETS).map(function (k) {
@@ -1363,8 +1402,10 @@
     var msg = '';
     if (!state.on) {
       msg = '提示：当前已关闭光学折射并改用轻磨砂，滑动更省资源；重新开启「光学折射」可恢复边缘弯折与高光。';
+    } else if (isMobileLiteActive()) {
+      msg = '提示：已自动开启移动端性能护航（滚动卡片改用硬件轻磨砂，避免手机高分屏掉帧）；如使用旗舰机型可关闭护航以体验全量折射。';
     } else {
-      msg = '提示：开启光学折射会增加图形渲染负担。若滑动感觉掉帧，可调低「折射弯折」或「光谱色散」，或关闭「光学折射」改善流畅度；调低「弹窗/设置模糊」可让底层卡片更清晰。';
+      msg = '提示：开启光学折射会增加图形渲染负担。清爽模式巨型课表卡在常规模糊下会自动降载；若仍觉掉帧可调低「折射弯折」或「光谱色散」，或关闭「光学折射」。';
     }
     if (tip.textContent !== msg) tip.textContent = msg;
   }
@@ -1604,7 +1645,7 @@
     applyRootVars();
     startObservers();
     if (isSkinActive()) {
-      if (!svgBackdropOk) ensureBgTexture();
+      if (!svgBackdropOk && !isMobileLiteActive()) ensureBgTexture();
       wake(360);
     }
   }
