@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.17
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.0.18
  *
  * 架构（基于 Glisse 0kzh/glisse 分层光学渲染管线）：
  *  1. Chromium 主引擎（GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射/色散 + 双源高光）：
@@ -17,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.0.17';
+  var VERSION = '2.0.18';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -1105,9 +1105,24 @@
         return;
       }
 
-      var snap = (styleDirty || !cachedRoot) ? refreshRootSnapshot() : cachedRoot;
       var mobileLite = isMobileLiteActive();
-      var satStr = (mobileLite ? Math.min(snap.sat, 1.35) : snap.sat).toFixed(2);
+      // 移动端性能护航：100% 交由 CSS 变量硬件轻磨砂与双源高光渲染，彻底免除全页 DOM 扫描、getComputedStyle 回流与内联样式写入
+      if (mobileLite) {
+        setWebglRootFlag(false);
+        if (drawnEntries.size) teardownDrawnAll();
+        if (svgApplied.size) clearSvgAll();
+        if (resizeObs) resizeObs.disconnect();
+        if (intersectObs) intersectObs.disconnect();
+        offscreenCards.clear();
+        engineMode = 'compositor-lite';
+        activeOverlayCount = 0;
+        activeDrawnCount = 0;
+        if (!fromScroll) syncTip();
+        return;
+      }
+
+      var snap = (styleDirty || !cachedRoot) ? refreshRootSnapshot() : cachedRoot;
+      var satStr = snap.sat.toFixed(2);
       var drewAny = false;
 
       // 主引擎（Chromium）：全量 GPU 合成器原生 backdrop-filter + 像素对齐 SVG 折射 + 定向高光边（零 canvas / 零 mask-composite）
@@ -1512,8 +1527,9 @@
     });
 
     // 监听节点增删与关键弹窗/抽屉的 class 变化（不监听全局 style，避免抖动）
+    // 移动端性能护航开启时直接早退，点击按钮与切换 Tab 零 DOM 扫描开销
     var bodyObs = new MutationObserver(function (mutations) {
-      if (!isSkinActive()) return;
+      if (!isSkinActive() || isMobileLiteActive()) return;
       for (var i = 0; i < mutations.length; i++) {
         var m = mutations[i];
         if (m.type === 'childList') {
