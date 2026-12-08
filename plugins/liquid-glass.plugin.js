@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.4 (修复移动端轻量档滑屏不跟手)
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.5 (修复移动端/关闭档设置分区丢失)
  *
  * 架构原则：
  *  1. 轻量档（lite，移动端默认、低配核显可选）：
@@ -16,7 +16,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.1.4';
+  var VERSION = '2.1.5';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -177,6 +177,8 @@
   var engineMode = 'frost';
   var desktopObs = null;
   var observedCleanRoot = null;
+  var panelObs = null;
+  var observedPanel = null;
   var rafId = 0;
   var scanTimer = 0;
 
@@ -611,11 +613,27 @@
   function teardownAll() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     detachDesktopObservers();
+    if (panelObs) { panelObs.disconnect(); panelObs = null; }
+    observedPanel = null;
     clearSvgAll();
     applyRootVars();
     var sec = document.getElementById(SEC_ID);
     if (sec) sec.remove();
     engineMode = 'frost';
+  }
+
+  function bindSettingsPanelObserver() {
+    var panel = document.getElementById('urppp-settings-panel');
+    if (!panel || panel === observedPanel) return;
+    if (panelObs) panelObs.disconnect();
+    observedPanel = panel;
+    // 仅观察设置面板自身的 class 变更（subtree: false），零全树扫描且兼容未写入 urppp-settings-open 的旧版主脚本
+    panelObs = new MutationObserver(function () {
+      if (!isSkinActive()) return;
+      ensureSection();
+      if (effectiveMode() !== 'off') syncSurfaceEffects();
+    });
+    panelObs.observe(panel, { attributes: true, attributeFilter: ['class'] });
   }
 
   /* -------------------------------------------------- 设置分区（主题独占，按需挂载） */
@@ -692,6 +710,7 @@
     var bgSec = document.getElementById('urppp-set-background');
     if (bgSec && bgSec.parentNode === pane) bgSec.after(sec);
     else pane.appendChild(sec);
+    bindSettingsPanelObserver();
     syncControls();
     return sec;
   }
@@ -759,18 +778,25 @@
     syncTip();
   }
 
+  // 主脚本设置入口按钮在点击回调里调用了 event.stopPropagation()，必须在捕获阶段监听才不会被截断
   document.addEventListener('click', function (ev) {
     var t = ev.target;
     if (!t || !t.closest) return;
-    if (t.closest('#urppp-nav-settings, #uc-settings')) {
-      if (isSkinActive()) {
-        setTimeout(function () {
-          ensureSection();
-          if (effectiveMode() !== 'off') syncSurfaceEffects();
-        }, 0);
-      }
-      return;
-    }
+    if (!t.closest('#urppp-nav-settings, #uc-settings, .urppp-nav-settings')) return;
+    if (!isSkinActive()) return;
+    var mount = function () {
+      if (!isSkinActive()) return;
+      ensureSection();
+      bindSettingsPanelObserver();
+      if (effectiveMode() !== 'off') syncSurfaceEffects();
+    };
+    setTimeout(mount, 0);
+    setTimeout(mount, 60);
+  }, true);
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (!t || !t.closest) return;
     var modeBtn = t.closest('#' + SEC_ID + ' [data-lg-mode]');
     if (modeBtn) {
       var nextMode = modeBtn.getAttribute('data-lg-mode');
@@ -846,6 +872,10 @@
     lastRootSig = nextSig;
     if (!isSkinActive()) { teardownAll(); return; }
     if (prevCore !== nextCore) applyRootVars();
+    if (document.getElementById('urppp-settings-panel')) {
+      ensureSection();
+      bindSettingsPanelObserver();
+    }
     var mode = effectiveMode();
     if (mode === 'off') return;
     // 浮层开启/关闭零延迟同步挂接外部折射背板（轻量档与完整档均即时响应，轻量档无普通卡片扫描）
@@ -922,10 +952,17 @@
     applyRootVars();
     if (isSkinActive()) {
       var mode = effectiveMode();
+      if (document.getElementById('urppp-settings-panel')) {
+        ensureSection();
+        bindSettingsPanelObserver();
+      }
       if (mode === 'off') {
         engineMode = 'frost';
       } else if (mode === 'lite') {
         engineMode = svgBackdropOk ? (isMobileDevice() ? 'mobile-lite' : 'compositor-lite') : 'native-lite';
+        if (document.querySelector('#urppp-settings-panel.open, #urppp-clean-root .uc-modal.open, #urppp-cal-modal.open')) {
+          syncSurfaceEffects();
+        }
       } else {
         scheduleSync();
       }

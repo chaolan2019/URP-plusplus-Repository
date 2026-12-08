@@ -152,7 +152,7 @@
       "type": "plugin",
       "name": "液态玻璃光学引擎",
       "description": "三档折射架构（关闭 / 轻量 / 完整）：桌面焦点浮层外部背板隔离折射，移动端轻量档零全屏 SVG 回读与触屏打断，兼顾跟手度与双源高光。",
-      "version": "2.1.4",
+      "version": "2.1.5",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -162,7 +162,7 @@
         "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/liquid-glass.plugin.js"
       ],
       "allowJS": true,
-      "signature": "qz4+/JM0QqjM1efaXGlONqud6CkoP9hglLR0gnzeAiJUkr67kVsD5FiZC0YxFTYx3Pg3QUhaKOu4u8ABvxcjAA=="
+      "signature": "B2SRkY51k6ooEVchmrCI/aVhOK6eyBEk8tWuAe61N9QkhD/2soR4oCDCjfJDUZQZtWa/58pIetrg6/DyJF+HDA=="
     }
   ],
   "pubkey": "lms9OwNzptGujodtFe/M2QDVNVLAX+y2BiRkr31G8Pw="

@@ -228,7 +228,7 @@ window.__urppppAssist = {
 
 - 插件使用 `GM_getValue / GM_setValue` 持久化，存储键建议加命名空间前缀（如 `urpppp_assist_v1_...`）避免冲突。
 - 可依赖主插件已注入的 `window.__urpppPlugin` 提供的环境；访问教务页 DOM / jQuery 时需判空并防多次绑定（`window.__xxxBound` 标记）。
-- 设置面板项通过主插件设置面板注入（辅助插件用 `injectSettingsPanel`）。
+- 设置面板项通过主插件设置面板注入（辅助插件用 `injectSettingsPanel`）。主脚本的设置入口按钮（`#urppp-nav-settings` / `#uc-settings` / `.urppp-nav-settings`）在自身 click 回调里调用了 `event.stopPropagation()`，插件监听设置入口时必须使用捕获阶段（`addEventListener('click', fn, true)`），并在功能关闭档或设置面板已打开再切换主题时仍确保分区挂载，不可只依赖冒泡事件或全树 `MutationObserver`。
 
 ### 4.5 catalog 与生命周期
 
