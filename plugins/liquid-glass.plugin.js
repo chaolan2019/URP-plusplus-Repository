@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.1 (背板隔离 + 零滚屏闪烁 + 移动端触控让路)
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.2 (外部兄弟背板隔离 + 零延迟弹窗折射 + 去嵌套框)
  *
  * 架构原则：
  *  1. 移动端性能护航（默认开启）：纯 CSS 单通道硬件轻磨砂（无 saturate 二次滤镜）。
@@ -17,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.1.1';
+  var VERSION = '2.1.2';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -141,8 +141,10 @@
 
   /* -------------------------------------------------- 桌面 Chromium SVG 折射引擎 */
   var svgFilterCache = new Map();
+  var svgDecoded = new Set();
   var svgApplied = new Map();
   var backdropNodes = new Map();
+  var backdropTrackers = new Map();
   var svgSeq = 0;
   var engineMode = 'frost';
   var desktopObs = null;
@@ -163,19 +165,66 @@
       (el.classList && (el.classList.contains('uc-modal') || el.classList.contains('cal-dialog')));
   }
 
-  function getOrCreateBackdropNode(hostEl) {
+  function resolveExternalBackdropZ(hostEl) {
+    if (!hostEl) return '1';
+    if (hostEl.id === 'urppp-settings-panel') return '13059';
+    if (hostEl.classList && hostEl.classList.contains('uc-modal')) return '12059';
+    return '1';
+  }
+
+  function syncBackdropGeometry(hostEl, node) {
+    if (!hostEl || !node || !hostEl.isConnected) return false;
+    var r = hostEl.getBoundingClientRect();
+    if (r.width < 20 || r.height < 20) return false;
+    var cs = getComputedStyle(hostEl);
+    node.style.left = r.left.toFixed(1) + 'px';
+    node.style.top = r.top.toFixed(1) + 'px';
+    node.style.width = r.width.toFixed(1) + 'px';
+    node.style.height = r.height.toFixed(1) + 'px';
+    node.style.borderRadius = cs.borderRadius || '20px';
+    node.style.opacity = cs.opacity || '1';
+    return true;
+  }
+
+  function trackBackdropAnimation(hostEl, node, durationMs) {
+    var oldId = backdropTrackers.get(hostEl);
+    if (oldId) cancelAnimationFrame(oldId);
+    var endAt = performance.now() + (durationMs || 480);
+    function tick() {
+      if (!hostEl.isConnected || !node.isConnected || backdropNodes.get(hostEl) !== node) {
+        backdropTrackers.delete(hostEl);
+        return;
+      }
+      syncBackdropGeometry(hostEl, node);
+      if (performance.now() < endAt) {
+        backdropTrackers.set(hostEl, requestAnimationFrame(tick));
+      } else {
+        backdropTrackers.delete(hostEl);
+      }
+    }
+    syncBackdropGeometry(hostEl, node);
+    backdropTrackers.set(hostEl, requestAnimationFrame(tick));
+  }
+
+  function getOrCreateBackdropNode(hostEl, role) {
     var existing = backdropNodes.get(hostEl);
-    if (existing && existing.parentNode === hostEl) return existing;
+    var parent = hostEl && hostEl.parentNode;
+    if (existing && existing.parentNode === parent) return existing;
+    if (existing) { try { existing.remove(); } catch (_) {} }
     var node = document.createElement('div');
-    node.className = 'urppp-lg-backdrop';
+    node.className = 'urppp-lg-ext-backdrop';
     node.setAttribute('aria-hidden', 'true');
-    hostEl.insertBefore(node, hostEl.firstChild);
-    hostEl.setAttribute('data-lg-backdrop', '1');
+    node.setAttribute('data-lg-role', role === 'panel' ? 'panel' : 'modal');
+    node.style.zIndex = resolveExternalBackdropZ(hostEl);
+    if (parent) parent.insertBefore(node, hostEl);
     backdropNodes.set(hostEl, node);
+    trackBackdropAnimation(hostEl, node, 480);
     return node;
   }
 
   function removeBackdropNode(hostEl) {
+    var tid = backdropTrackers.get(hostEl);
+    if (tid) { cancelAnimationFrame(tid); backdropTrackers.delete(hostEl); }
     var node = backdropNodes.get(hostEl);
     if (node) {
       try { node.remove(); } catch (_) {}
@@ -199,10 +248,11 @@
   }
 
   function buildDisplacementMap(w, h, radius, depth, bend, isOverlay, compact) {
-    var ratio = compact ? 0.18 : (isOverlay ? 0.30 : 0.22);
-    var maxSide = compact ? 96 : (isOverlay ? 200 : 128);
-    var cols = clamp(Math.round(w * ratio), 36, maxSide);
-    var rows = clamp(Math.round(h * ratio), 36, maxSide);
+    // 边缘折射只在 14~24px 斜面有效，96px 上限即可保持光滑且将 PNG 编解码提速 4 倍，消除弹窗折射延迟
+    var ratio = compact ? 0.14 : (isOverlay ? 0.18 : 0.16);
+    var maxSide = compact ? 72 : (isOverlay ? 96 : 84);
+    var cols = clamp(Math.round(w * ratio), 32, maxSide);
+    var rows = clamp(Math.round(h * ratio), 32, maxSide);
     var hw = w / 2, hh = h / 2;
     var r = clamp(radius, 0, Math.min(hw, hh));
     var turn = Math.min(Math.max(r, depth), Math.min(hw, hh));
@@ -304,10 +354,20 @@
     }
     defs.appendChild(f);
     svgFilterCache.set(key, fid);
+    // 预解码 displacement map，防止 <feImage> 异步解码空窗导致弹窗先透明再闪出折射
+    try {
+      var preImg = new Image();
+      preImg.src = map.href;
+      var markDecoded = function () { svgDecoded.add(fid); };
+      if (typeof preImg.decode === 'function') preImg.decode().then(markDecoded, markDecoded);
+      else preImg.onload = markDecoded;
+    } catch (_) { svgDecoded.add(fid); }
     return fid;
   }
 
   function clearSvgAll() {
+    backdropTrackers.forEach(function (tid) { cancelAnimationFrame(tid); });
+    backdropTrackers.clear();
     svgApplied.forEach(function (_, el) {
       el.style.removeProperty('backdrop-filter');
       el.style.removeProperty('-webkit-backdrop-filter');
@@ -323,6 +383,7 @@
     var svg = document.getElementById(SVG_ID);
     if (svg) svg.remove();
     svgFilterCache.clear();
+    svgDecoded.clear();
   }
 
   function detachDesktopObservers() {
@@ -344,7 +405,7 @@
           if (m.type === 'childList') {
             for (var a = 0; a < m.addedNodes.length; a++) {
               var n = m.addedNodes[a];
-              if (n.nodeType === 1 && n.id !== SEC_ID && n.id !== SVG_ID && n.id !== 'urppp-bg-svg-layer' && n.id !== 'urppp-bg-video-layer' && !(n.classList && n.classList.contains('urppp-lg-backdrop'))) {
+              if (n.nodeType === 1 && n.id !== SEC_ID && n.id !== SVG_ID && n.id !== 'urppp-bg-svg-layer' && n.id !== 'urppp-bg-video-layer' && !(n.classList && (n.classList.contains('urppp-lg-backdrop') || n.classList.contains('urppp-lg-ext-backdrop')))) {
                 scheduleSync(48);
                 return;
               }
@@ -371,7 +432,7 @@
     if (role === 'drawer') return el.classList.contains('display');
     if (el.classList.contains('open') || el.classList.contains('in') || el.classList.contains('show')) return true;
     var cal = el.closest && el.closest('#urppp-cal-modal');
-    return !!(cal && cal.classList.contains('open'));
+    return !!(cal && !cal.classList.contains('closing'));
   }
 
   function syncSurfaceEffects() {
@@ -407,7 +468,12 @@
           var inClean = !!(el.closest('#urppp-clean-root') || el.id === 'urppp-settings-panel' || el.closest('#urppp-cal-modal') || el.classList.contains('urppp-clean-sidebar') || el.id === 'urppp-confirm' || el.id === 'urppp-dl-progress' || el.id === 'urppp-toast');
           if (!inClean) continue;
         }
-        if (group.role === 'card' && el.querySelector('#main-calendar')) continue;
+        if (group.role === 'card') {
+          if (el.querySelector('#main-calendar')) continue;
+          // 跳过已包在首页仪表板 .urppp-card 内的嵌套 .widget-box / .infobox，根治内部直角矩形白框与遮罩
+          if (el.classList.contains('widget-box') && el.closest && el.closest('#urppp-dashboard')) continue;
+          if ((el.classList.contains('infobox') || el.classList.contains('profile-user-info')) && el.closest && el.closest('.urppp-card, .uc-card')) continue;
+        }
         var isOv = group.role === 'modal' || group.role === 'panel' || group.role === 'drawer';
         if (isOv && !isOverlayOpen(el, group.role)) continue;
         var ow = el.offsetWidth, oh = el.offsetHeight;
@@ -418,10 +484,12 @@
 
         var isFlush = group.role === 'chrome';
         var area = ow * oh;
-        var isLargeCard = !isOv && area > 200000;
+        var isLargeCard = !isOv && (area > 220000 || oh > 540);
         var blurPx = isOv ? state.modalBlur : (isFlush ? Math.min(state.uiBlur, 8) : state.uiBlur);
-        var allowSvg = !isFlush && state.bend > 0.05 && (isOv || !isLargeCard || state.clear || state.uiBlur <= 4);
+        // 超高/超大滚动卡片（如 12 节课表卡）即使在晶透模式下也不套 SVG feDisplacementMap，避免滚动时下方瓦片空白
+        var allowSvg = !isFlush && state.bend > 0.05 && (isOv || !isLargeCard);
         var filterVal = '';
+        var usedFid = '';
         if (allowSvg) {
           var cs = getComputedStyle(el);
           var radius = clamp(parseFloat(cs.borderTopLeftRadius) || 0, 0, Math.min(ow, oh) * 0.5);
@@ -430,14 +498,27 @@
             if (group.role === 'panel') dispMode = state.dispersion >= 0.45 ? 2 : 0;
             else if (isOv || (!isLargeCard && state.uiBlur <= 6)) dispMode = 3;
           }
-          var fid = getSvgFilterId(ow, oh, radius, state.bend, dispMode ? state.dispersion : 0, isOv, dispMode, isLargeCard);
+          usedFid = getSvgFilterId(ow, oh, radius, state.bend, dispMode ? state.dispersion : 0, isOv, dispMode, isLargeCard);
           filterVal = blurPx > 4
-            ? ('blur(' + blurPx + 'px) url(#' + fid + ') saturate(' + satStr + ')')
-            : ('url(#' + fid + ') blur(' + blurPx + 'px) saturate(' + satStr + ')');
+            ? ('blur(' + blurPx + 'px) url(#' + usedFid + ') saturate(' + satStr + ')')
+            : ('url(#' + usedFid + ') blur(' + blurPx + 'px) saturate(' + satStr + ')');
         } else {
           filterVal = 'blur(' + blurPx + 'px) saturate(' + satStr + ')';
         }
-        var targetEl = needsIsolatedBackdrop(el) ? getOrCreateBackdropNode(el) : el;
+        var isolated = needsIsolatedBackdrop(el);
+        var targetEl = isolated ? getOrCreateBackdropNode(el, group.role) : el;
+        if (isolated) {
+          syncBackdropGeometry(el, targetEl);
+          if (usedFid && !svgDecoded.has(usedFid)) {
+            // <feImage> 首次解码期间保留 CSS ::before 磨砂过渡，解码瞬间切换折射背板零空窗
+            el.removeAttribute('data-lg-backdrop');
+            setTimeout(function () {
+              if (keep.has(el) && backdropNodes.has(el)) el.setAttribute('data-lg-backdrop', '1');
+            }, 28);
+          } else {
+            el.setAttribute('data-lg-backdrop', '1');
+          }
+        }
         if (svgApplied.get(el) !== filterVal) {
           targetEl.style.setProperty('backdrop-filter', filterVal, 'important');
           targetEl.style.setProperty('-webkit-backdrop-filter', filterVal, 'important');
@@ -606,8 +687,8 @@
       if (isSkinActive()) {
         setTimeout(function () {
           ensureSection();
-          if (!isMobileLiteActive()) scheduleSync(16);
-        }, 24);
+          if (!isMobileLiteActive()) syncSurfaceEffects();
+        }, 0);
       }
       return;
     }
@@ -669,15 +750,24 @@
     if (nextSig === lastRootSig) return;
     var prevCore = lastRootSig.slice(0, 7);
     var nextCore = nextSig.slice(0, 7);
+    var prevOverlay = lastRootSig.slice(8);
+    var nextOverlay = nextSig.slice(8);
     lastRootSig = nextSig;
     if (!isSkinActive()) { teardownAll(); return; }
     if (prevCore !== nextCore) applyRootVars();
-    if (!isMobileLiteActive()) scheduleSync(16);
+    if (!isMobileLiteActive()) {
+      // 浮层开启/关闭零延迟同步挂接外部折射背板，彻底消除弹窗先透明再出折射的滞后
+      if (prevOverlay !== nextOverlay) syncSurfaceEffects();
+      else scheduleSync();
+    }
   });
   rootObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-urppp-skin', 'class'] });
 
   window.addEventListener('resize', function () {
-    if (isSkinActive() && !isMobileLiteActive()) scheduleSync(120);
+    if (isSkinActive() && !isMobileLiteActive()) {
+      backdropNodes.forEach(function (node, hostEl) { syncBackdropGeometry(hostEl, node); });
+      scheduleSync(120);
+    }
   }, { passive: true });
 
   function enable() { state.on = true; applyRootVars(); syncControls(); persistSoon(); scheduleSync(); }

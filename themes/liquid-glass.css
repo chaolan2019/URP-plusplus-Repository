@@ -1,7 +1,7 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.1.1 (背板隔离 + 零叠加模糊 + 移动端极速护航)
+ * URP++ 主题：液态玻璃（liquid-glass） v2.1.2 (外部兄弟背板彻底隔离滚动层 + 零嵌套矩形框)
  * 作用域：html[data-urppp-skin="liquid-glass"]
- * 原则：零 html 级 :has()、浮层背板隔离根治滚动白块、打开浮层即卸底层模糊、
+ * 原则：零 html 级 :has()、外部兄弟背板隔离浮层滚动树、打开浮层即卸底层模糊、
  *       移动端单通道轻磨砂（无壁纸零模糊）、扁平单 Key 哈希友好选择器。
  * ========================================================================== */
 
@@ -129,8 +129,8 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{
   backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
 }
 
-/* 含内部滚动区的浮层采用背板隔离（::before / .urppp-lg-backdrop 独立承载模糊与折射），
-   滚动内容完全脱离 backdrop-filter 渲染表面，根治 Chromium/WebKit 滑动时内容空白、停稳才加载的问题 */
+/* 含内部滚动区的浮层：桌面插件挂载 DOM 外部兄弟背板 .urppp-lg-ext-backdrop（完全脱离面板滚动树与 overflow:hidden 裁切），
+   非插件/移动端由 ::before 承载单通道轻磨砂；内部滚动区独立合成层避免 Chromium 滚动期延迟光栅化 */
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal,
 html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog{
@@ -139,27 +139,37 @@ html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog{
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
   isolation:isolate;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog{position:relative!important;}
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog{z-index:2!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel::before,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal::before,
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog::before,
-html[data-urppp-skin="liquid-glass"] .urppp-lg-backdrop{
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog::before{
   content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
   -webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat));
   backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat));
 }
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel::before,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel > .urppp-lg-backdrop{background:var(--lg-glass-panel)!important;}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-ext-backdrop{
+  position:fixed;pointer-events:none;box-sizing:border-box;
+  -webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat));
+  backdrop-filter:blur(var(--lg-blur-modal)) saturate(var(--lg-sat));
+}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-ext-backdrop[data-lg-role="panel"]{background:var(--lg-glass-panel)!important;}
+html[data-urppp-skin="liquid-glass"] .urppp-lg-ext-backdrop[data-lg-role="modal"]{background:var(--lg-glass-modal)!important;}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel::before{background:var(--lg-glass-panel)!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal::before,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal > .urppp-lg-backdrop,
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog::before,
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog > .urppp-lg-backdrop{background:var(--lg-glass-modal)!important;}
-/* 桌面插件挂出 .urppp-lg-backdrop 折射背板后隐藏 CSS ::before，严禁双层叠糊 */
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-dialog::before{background:var(--lg-glass-modal)!important;}
+/* 外部折射背板就绪后隐藏宿主 ::before，严禁双层叠糊 */
 html[data-urppp-skin="liquid-glass"] [data-lg-backdrop="1"]::before{display:none!important;}
 html[data-urppp-skin="liquid-glass"] #urppp-settings-panel:not(.open)::before,
 html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal:not(.open)::before,
 html[data-urppp-skin="liquid-glass"] #urppp-cal-modal:not(.open) .cal-dialog::before{
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+/* 浮层内滚动主体与普通卡片内容区：独立前景绘制层级，不与背板滤镜抢同一光栅表面 */
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
+html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
+html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline{
+  position:relative;z-index:1;transform:translateZ(0);
 }
 
 html[data-urppp-skin="liquid-glass"] .modal-content,
@@ -355,7 +365,11 @@ html[data-urppp-skin="liquid-glass"] #urppp-dashboard .widget-body,
 html[data-urppp-skin="liquid-glass"] #urppp-dashboard .fc-view-container{
   background:transparent!important;color:var(--text)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;
 }
-html[data-urppp-skin="liquid-glass"] #urppp-dashboard .widget-box{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;margin:0!important;padding:0!important;}
+html[data-urppp-skin="liquid-glass"] #urppp-dashboard .widget-box,
+html[data-urppp-skin="liquid-glass"] #urppp-dashboard .widget-box[data-lg-native="1"]{
+  background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;margin:0!important;padding:0!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
 html[data-urppp-skin="liquid-glass"] #urppp-dashboard .widget-header{display:none!important;}
 html[data-urppp-skin="liquid-glass"] #sidebar.urppp-clean-sidebar .urppp-mobile-tool-button,
 html[data-urppp-skin="liquid-glass"] #sidebar.urppp-clean-sidebar .urppp-mobile-user-action,
