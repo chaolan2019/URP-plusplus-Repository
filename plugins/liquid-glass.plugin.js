@@ -1,13 +1,12 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.3 (三档统一折射架构：关闭 / 轻量 / 完整)
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.4 (修复移动端轻量档滑屏不跟手)
  *
  * 架构原则：
  *  1. 轻量档（lite，移动端默认、低配核显可选）：
- *     - 零 body 全树 MutationObserver，仅事件驱动监听浮层打开状态类；
- *     - Chromium 内核对焦点浮层（设置面板、弹窗、抽屉）启用 64px 紧凑单通道斜面折射
- *       （外部兄弟背板隔离滚动树、关闭 3 通道色散），页面卡片走纯 CSS 单通道轻磨砂；
- *     - 非 Chromium（iOS WebKit / Firefox）走单通道轻磨砂 + 定向高光边；
- *     - 触控按下瞬间 320ms 静默暂歇动态壁纸位移，释放 GPU 队列优先呈现按钮反馈。
+ *     - 零 body 全树 MutationObserver，零 pointerdown 根样式回写，零滑动期主线程打断；
+ *     - 桌面 Chromium 对焦点浮层（设置/弹窗/抽屉）启用 64px 紧凑单通道斜面折射（外部背板隔离）；
+ *     - 移动端大面积滚动浮层（设置/弹窗/抽屉）跳过会打破 TBDR 分块缓存的全屏 SVG 位移贴图，
+ *       改走单通道硬件磨砂 + 双源定向高光边，仅对小面积非滚动轻提示/确认框启用紧凑折射。
  *  2. 完整档（full，桌面端默认、旗舰手机可选）：
  *     - 全卡片与浮层启用像素对齐 SVG 斜面折射与色散（超高滚动卡自动降载防白块）；
  *     - 含滚动区的设置/弹窗全部采用外部兄弟背板隔离。
@@ -17,7 +16,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.1.3';
+  var VERSION = '2.1.4';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -125,7 +124,7 @@
     if (!root) return;
     var mutatedClass = false;
     if (!isSkinActive()) {
-      ['urppp-lg-clear', 'urppp-lg-lite', 'urppp-lg-full', 'urppp-lg-mobile-lite'].forEach(function (cls) {
+      ['urppp-lg-clear', 'urppp-lg-lite', 'urppp-lg-full', 'urppp-lg-mobile-lite', 'urppp-lg-touching'].forEach(function (cls) {
         if (root.classList.contains(cls)) { root.classList.remove(cls); mutatedClass = true; }
       });
       clearRootVarIfPresent(root, '--lg-blur');
@@ -156,6 +155,10 @@
       root.classList.remove('urppp-lg-mobile-lite');
       mutatedClass = true;
     }
+    if (root.classList.contains('urppp-lg-touching')) {
+      root.classList.remove('urppp-lg-touching');
+      mutatedClass = true;
+    }
     setRootVarIfChanged(root, '--lg-blur', (isLite ? Math.min(state.uiBlur, 4) : state.uiBlur) + 'px');
     setRootVarIfChanged(root, '--lg-blur-modal', (isLite ? Math.min(state.modalBlur, 4) : state.modalBlur) + 'px');
     setRootVarIfChanged(root, '--lg-rim-shine', mode === 'off' ? '0' : String(state.rim));
@@ -176,13 +179,6 @@
   var observedCleanRoot = null;
   var rafId = 0;
   var scanTimer = 0;
-  var touchPauseTimer = 0;
-
-  function clearTouchPause() {
-    clearTimeout(touchPauseTimer);
-    touchPauseTimer = 0;
-    if (document.documentElement) document.documentElement.classList.remove('urppp-lg-touching');
-  }
 
   function needsIsolatedBackdrop(el) {
     if (!el) return false;
@@ -198,36 +194,45 @@
   }
 
   function syncBackdropGeometry(hostEl, node) {
-    if (!hostEl || !node || !hostEl.isConnected) return false;
+    if (!hostEl || !node || !hostEl.isConnected) return null;
     var r = hostEl.getBoundingClientRect();
-    if (r.width < 20 || r.height < 20) return false;
+    if (r.width < 20 || r.height < 20) return null;
     var cs = getComputedStyle(hostEl);
-    node.style.left = r.left.toFixed(1) + 'px';
-    node.style.top = r.top.toFixed(1) + 'px';
-    node.style.width = r.width.toFixed(1) + 'px';
-    node.style.height = r.height.toFixed(1) + 'px';
-    node.style.borderRadius = cs.borderRadius || '20px';
-    node.style.opacity = cs.opacity || '1';
-    return true;
+    var left = r.left.toFixed(1) + 'px';
+    var top = r.top.toFixed(1) + 'px';
+    var width = r.width.toFixed(1) + 'px';
+    var height = r.height.toFixed(1) + 'px';
+    var radius = cs.borderRadius || '20px';
+    var opacity = cs.opacity || '1';
+    if (node.style.left !== left) node.style.left = left;
+    if (node.style.top !== top) node.style.top = top;
+    if (node.style.width !== width) node.style.width = width;
+    if (node.style.height !== height) node.style.height = height;
+    if (node.style.borderRadius !== radius) node.style.borderRadius = radius;
+    if (node.style.opacity !== opacity) node.style.opacity = opacity;
+    return left + '|' + top + '|' + width + '|' + height + '|' + opacity;
   }
 
   function trackBackdropAnimation(hostEl, node, durationMs) {
     var oldId = backdropTrackers.get(hostEl);
     if (oldId) cancelAnimationFrame(oldId);
-    var endAt = performance.now() + (durationMs || 480);
+    var endAt = performance.now() + (durationMs || 460);
+    var prevSig = syncBackdropGeometry(hostEl, node);
+    var stableCount = 0;
     function tick() {
       if (!hostEl.isConnected || !node.isConnected || backdropNodes.get(hostEl) !== node) {
         backdropTrackers.delete(hostEl);
         return;
       }
-      syncBackdropGeometry(hostEl, node);
-      if (performance.now() < endAt) {
+      var sig = syncBackdropGeometry(hostEl, node);
+      if (sig && sig === prevSig) stableCount++;
+      else { stableCount = 0; prevSig = sig; }
+      if (performance.now() < endAt && stableCount < 3) {
         backdropTrackers.set(hostEl, requestAnimationFrame(tick));
       } else {
         backdropTrackers.delete(hostEl);
       }
     }
-    syncBackdropGeometry(hostEl, node);
     backdropTrackers.set(hostEl, requestAnimationFrame(tick));
   }
 
@@ -477,9 +482,10 @@
     }
 
     var isLite = mode === 'lite';
+    var mobile = isMobileDevice();
     if (isLite) detachDesktopObservers();
     else ensureDesktopObservers();
-    engineMode = isLite ? 'compositor-lite' : 'compositor';
+    engineMode = isLite ? (mobile ? 'mobile-lite' : 'compositor-lite') : 'compositor';
 
     var groups = isLite ? LITE_TARGET_GROUPS : TARGET_GROUPS;
     var satStr = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lg-sat')) || 1.6).toFixed(2);
@@ -515,9 +521,20 @@
         var isFlush = group.role === 'chrome';
         var area = ow * oh;
         var isLargeCard = !isOv && (area > 220000 || oh > 540);
+        // 移动端 TBDR GPU（3× DPR）下，大面积滚动浮层（设置/弹窗/抽屉）禁挂 SVG feDisplacementMap 与外部 rAF 背板，
+        // 避免触控滑动每帧触发 200~300 万物理像素全帧回读，保留单通道 CSS 硬件磨砂与双源高光边
+        var skipMobileHeavyOv = isLite && mobile && (needsIsolatedBackdrop(el) || group.role === 'drawer' || area > 110000);
+        if (skipMobileHeavyOv) {
+          removeBackdropNode(el);
+          el.style.removeProperty('backdrop-filter');
+          el.style.removeProperty('-webkit-backdrop-filter');
+          svgApplied.set(el, 'css-lite');
+          if (el.getAttribute('data-lg-native') !== '1') el.setAttribute('data-lg-native', '1');
+          continue;
+        }
         var rawBlur = isOv ? state.modalBlur : (isFlush ? Math.min(state.uiBlur, 8) : state.uiBlur);
         var blurPx = isLite ? Math.min(rawBlur, 4) : rawBlur;
-        // 轻量档：仅焦点浮层启用紧凑单通道斜面折射（无 3 通道色散、无 saturate 二次滤镜）
+        // 轻量档：桌面端对焦点浮层、移动端仅对小面积非滚动弹窗启用紧凑单通道斜面折射
         // 完整档：卡片与浮层全量折射 + 色散（超高滚动卡自动降载防白块）
         var allowSvg = !isFlush && state.bend > 0.05 && (isOv || !isLargeCard);
         var filterVal = '';
@@ -593,7 +610,6 @@
 
   function teardownAll() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    clearTouchPause();
     detachDesktopObservers();
     clearSvgAll();
     applyRootVars();
@@ -692,11 +708,17 @@
     var mode = effectiveMode();
     var msg;
     if (mode === 'off') {
-      msg = '提示：已关闭光学折射，仅保留轻磨砂以降低图形负载；切换到「轻量」或「完整」可恢复弯折与高光。';
+      msg = '提示：已关闭光学折射，仅保留基础通透层次；切换到「轻量」或「完整」可恢复边缘高光与弯折。';
     } else if (mode === 'lite') {
-      msg = svgBackdropOk
-        ? '提示：轻量档仅对设置面板、弹窗、抽屉启用紧凑单通道斜面折射（关色散、零全页扫描、触控时壁纸短暂让路），兼顾通透弯折与跟手度。'
-        : '提示：当前浏览器内核不支持 SVG 折射；轻量档启用单通道轻磨砂、定向高光边与触控壁纸让路，优先保障滑动与点击流畅。';
+      if (isMobileDevice()) {
+        msg = svgBackdropOk
+          ? '提示：移动端轻量档免除滚动卡片与大浮层逐帧离屏回读（零触屏打断），保障滑屏跟手；固定栏与浮层保留单通道轻磨砂和双源高光，小弹窗启用紧凑折射。'
+          : '提示：当前内核不支持 SVG 折射；移动端轻量档免除滚动卡片离屏模糊，固定栏与浮层保留轻磨砂和双源高光，保障滑屏流畅。';
+      } else {
+        msg = svgBackdropOk
+          ? '提示：桌面轻量档仅对设置面板、弹窗、抽屉启用紧凑单通道斜面折射（关色散、零全页扫描），兼顾通透弯折与核显流畅。'
+          : '提示：当前浏览器内核不支持 SVG 折射；轻量档启用单通道轻磨砂与定向高光边。';
+      }
     } else {
       msg = svgBackdropOk
         ? '提示：完整档对卡片与浮层全量启用斜面折射与色散（超高滚动卡自动降载防白块）；若核显或手机掉帧，可切回「轻量」档。'
@@ -724,7 +746,8 @@
     sec.querySelectorAll('[data-lg-range]').forEach(function (input) {
       var k = input.getAttribute('data-lg-range');
       var disabled = (mode === 'off' && (k === 'bend' || k === 'dispersion' || k === 'rim'))
-        || (mode === 'lite' && k === 'dispersion');
+        || (mode === 'lite' && k === 'dispersion')
+        || (!svgBackdropOk && (k === 'bend' || k === 'dispersion'));
       input.disabled = disabled;
       var row = input.closest && input.closest('.urppp-lg-row');
       if (row) row.classList.toggle('is-disabled', disabled);
@@ -735,17 +758,6 @@
     });
     syncTip();
   }
-
-  // 轻量档 + 动态壁纸下，手指按下瞬间暂歇壁纸位移 320ms（位移 <0.3px 肉眼无感），
-  // 立即清空 GPU 连续离屏模糊排队，让按钮按压与界面切换跟手响应
-  document.addEventListener('pointerdown', function () {
-    if (!isSkinActive() || effectiveMode() !== 'lite') return;
-    var root = document.documentElement;
-    if (!root || !root.classList.contains('urppp-custom-bg-animated')) return;
-    root.classList.add('urppp-lg-touching');
-    clearTimeout(touchPauseTimer);
-    touchPauseTimer = setTimeout(clearTouchPause, 320);
-  }, { passive: true, capture: true });
 
   document.addEventListener('click', function (ev) {
     var t = ev.target;
@@ -764,7 +776,6 @@
       var nextMode = modeBtn.getAttribute('data-lg-mode');
       if (nextMode === 'off' || nextMode === 'lite' || nextMode === 'full') {
         state.mode = nextMode;
-        if (nextMode !== 'lite') clearTouchPause();
         applyRootVars();
         syncControls();
         persistSoon();
@@ -853,7 +864,6 @@
   function setMode(next) {
     if (next !== 'off' && next !== 'lite' && next !== 'full') return;
     state.mode = next;
-    if (next !== 'lite') clearTouchPause();
     applyRootVars(); syncControls(); persistSoon(); syncSurfaceEffects();
   }
   function enable() { setMode(defaultMode()); }
@@ -915,7 +925,7 @@
       if (mode === 'off') {
         engineMode = 'frost';
       } else if (mode === 'lite') {
-        engineMode = svgBackdropOk ? 'compositor-lite' : 'native-lite';
+        engineMode = svgBackdropOk ? (isMobileDevice() ? 'mobile-lite' : 'compositor-lite') : 'native-lite';
       } else {
         scheduleSync();
       }

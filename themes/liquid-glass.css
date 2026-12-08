@@ -1,8 +1,8 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.1.3 (三档统一折射架构 + 外部兄弟背板 + 零嵌套框)
+ * URP++ 主题：液态玻璃（liquid-glass） v2.1.4 (修复移动端滑动不跟手 + 零触控主线程干扰)
  * 作用域：html[data-urppp-skin="liquid-glass"]
- * 原则：零 html 级 :has()、外部兄弟背板隔离浮层滚动树、打开浮层即卸底层模糊、
- *       轻量档(urppp-lg-lite)与无插件移动兜底分层清晰，手机切完整档可解锁全量效果。
+ * 原则：零 html 级 :has()、桌面外部兄弟背板隔离浮层滚动树、打开浮层即卸底层模糊、
+ *       移动端触控滚动容器零 transform 干扰、轻量档与完整档分层清晰。
  * ========================================================================== */
 
 /* ---------- 1. 材质与色板变量（亮 / 暗 / 动态配色 / 晶透） ---------- */
@@ -164,12 +164,14 @@ html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal:not(.open)::bef
 html[data-urppp-skin="liquid-glass"] #urppp-cal-modal:not(.open) .cal-dialog::before{
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
 }
-/* 浮层内滚动主体与普通卡片内容区：独立前景绘制层级，不与背板滤镜抢同一光栅表面 */
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
-html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
-html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
-html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline{
-  position:relative;z-index:1;transform:translateZ(0);
+/* 桌面端浮层内滚动主体：独立前景合成层；移动端不加 transform 避免干扰原生触控惯性滚动 */
+@media (hover:hover) and (pointer:fine){
+  html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-body,
+  html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-store-sub-body,
+  html[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-modal-bd,
+  html[data-urppp-skin="liquid-glass"] #urppp-cal-modal .cal-timeline{
+    position:relative;z-index:1;transform:translateZ(0);
+  }
 }
 
 html[data-urppp-skin="liquid-glass"] .modal-content,
@@ -258,17 +260,28 @@ html.urppp-lg-lite.urppp-theme-dark[data-urppp-skin="liquid-glass"],
 html.urppp-mobile:not(.urppp-lg-full).urppp-theme-dark[data-urppp-skin="liquid-glass"]{
   --shadow:0 6px 18px -10px rgba(0,0,0,.46),0 1px 3px rgba(0,0,0,.22)!important;
 }
+/* 轻量档禁用非关键静默容器模糊；移动端（非完整档）进一步免除满屏滚动卡片逐帧 FBO 模糊回读，保障触控滑屏零拖影跟手 */
 html.urppp-lg-lite[data-urppp-skin="liquid-glass"] #sidebar:not(.display),
-html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] #sidebar:not(.display),
 html.urppp-lg-lite[data-urppp-skin="liquid-glass"] .infobox,
-html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .infobox,
 html.urppp-lg-lite[data-urppp-skin="liquid-glass"] .widget-box,
-html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .widget-box,
 html.urppp-lg-lite[data-urppp-skin="liquid-glass"] .urppp-stat-card,
-html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .urppp-stat-card{
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] #sidebar:not(.display),
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .infobox,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .widget-box,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .panel,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .well,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .thumbnail,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .profile-user-info,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .urppp-stat-card,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .urppp-db-card,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .urppp-db-panel,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] .urppp-card,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] #urppp-dashboard .urppp-card,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] #urppp-left .urppp-card-header,
+html.urppp-mobile:not(.urppp-lg-full)[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card{
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
 }
-/* 轻量档纯色背景（无自定义壁纸）时，模糊纯色与纯半透明底数学等价，直接免除静态卡片模糊 */
+/* 轻量档纯色背景（无自定义壁纸）时，模糊纯色与半透明底数学等价，直接免除静默栏与卡片模糊 */
 html.urppp-lg-lite:not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card,
 html.urppp-lg-lite:not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-dashboard .urppp-card,
 html.urppp-lg-lite:not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-left .urppp-card-header,
@@ -276,26 +289,19 @@ html.urppp-lg-lite:not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] .urppp-
 html.urppp-lg-lite:not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #navbar,
 html.urppp-lg-lite:not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-top,
 html.urppp-lg-lite:not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-tabbar,
-html.urppp-mobile:not(.urppp-lg-full):not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-card,
-html.urppp-mobile:not(.urppp-lg-full):not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-dashboard .urppp-card,
-html.urppp-mobile:not(.urppp-lg-full):not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-left .urppp-card-header,
-html.urppp-mobile:not(.urppp-lg-full):not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] .urppp-card,
 html.urppp-mobile:not(.urppp-lg-full):not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #navbar,
 html.urppp-mobile:not(.urppp-lg-full):not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-top,
 html.urppp-mobile:not(.urppp-lg-full):not(.urppp-custom-bg)[data-urppp-skin="liquid-glass"] #urppp-clean-root .uc-tabbar{
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
 }
-html.urppp-lg-lite.urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root.open .uc-card,
-html.urppp-lg-lite.urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-dashboard .urppp-card,
-html.urppp-lg-lite.urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-left .urppp-card-header,
-html.urppp-lg-lite.urppp-custom-bg[data-urppp-skin="liquid-glass"] .urppp-card,
+/* 有自定义壁纸时：桌面轻量档保留卡片与固定栏单通道轻磨砂；移动端轻量档仅对窄条固定顶/底栏保留轻磨砂 */
+html.urppp-lg-lite:not(.urppp-mobile).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root.open .uc-card,
+html.urppp-lg-lite:not(.urppp-mobile).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-dashboard .urppp-card,
+html.urppp-lg-lite:not(.urppp-mobile).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-left .urppp-card-header,
+html.urppp-lg-lite:not(.urppp-mobile).urppp-custom-bg[data-urppp-skin="liquid-glass"] .urppp-card,
 html.urppp-lg-lite.urppp-custom-bg[data-urppp-skin="liquid-glass"] #navbar,
 html.urppp-lg-lite.urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root.open .uc-top,
 html.urppp-lg-lite.urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root.open .uc-tabbar,
-html.urppp-mobile:not(.urppp-lg-full).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root.open .uc-card,
-html.urppp-mobile:not(.urppp-lg-full).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-dashboard .urppp-card,
-html.urppp-mobile:not(.urppp-lg-full).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-left .urppp-card-header,
-html.urppp-mobile:not(.urppp-lg-full).urppp-custom-bg[data-urppp-skin="liquid-glass"] .urppp-card,
 html.urppp-mobile:not(.urppp-lg-full).urppp-custom-bg[data-urppp-skin="liquid-glass"] #navbar,
 html.urppp-mobile:not(.urppp-lg-full).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root.open .uc-top,
 html.urppp-mobile:not(.urppp-lg-full).urppp-custom-bg[data-urppp-skin="liquid-glass"] #urppp-clean-root.open .uc-tabbar{
