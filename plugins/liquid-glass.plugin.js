@@ -1,12 +1,14 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.0 (深度轻量重构版)
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.1 (背板隔离 + 零滚屏闪烁 + 移动端触控让路)
  *
  * 架构原则：
  *  1. 移动端性能护航（默认开启）：纯 CSS 单通道硬件轻磨砂（无 saturate 二次滤镜）。
  *     零 body MutationObserver、零 ResizeObserver、零 IntersectionObserver、
- *     零 getComputedStyle 回流、零内联 backdrop-filter 写入、零冗余根变量回写。
+ *     零 getComputedStyle 回流、零内联 backdrop-filter 写入、零冗余根变量回写；
+ *     触控按下瞬间 320ms 静默暂歇动态壁纸动画，释放 GPU 队列优先呈现按钮反馈。
  *  2. 桌面 Chromium：合成器原生 backdrop-filter + 像素对齐 SVG 斜面折射与色散，
- *     按需挂接单实例防抖观察，巨型滚动卡高模糊态自动降载，滚屏 0ms JS 重绘。
+ *     含内部滚动区的设置面板/弹窗全部走独立底层 .urppp-lg-backdrop 背板隔离，
+ *     滚屏期间 0 DOM 修改、0 渲染表面重建，根治滑动内容未加载与白块闪烁。
  *  3. 非 Chromium（Safari / Firefox）：原生硬件 backdrop-filter + 定向高光边。
  *  4. 严格主题隔离与状态去抖：rootObs 仅响应皮肤/暗色/背景/移动端实质变更，
  *     切回其他主题时一键断开观察器并清理滤镜/变量/设置分区。
@@ -15,7 +17,7 @@
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.1.0';
+  var VERSION = '2.1.1';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
@@ -129,7 +131,7 @@
       root.classList.toggle('urppp-lg-mobile-lite', lite);
       mutatedClass = true;
     }
-    setRootVarIfChanged(root, '--lg-blur', (lite ? Math.min(state.uiBlur, 5) : state.uiBlur) + 'px');
+    setRootVarIfChanged(root, '--lg-blur', (lite ? Math.min(state.uiBlur, 4) : state.uiBlur) + 'px');
     setRootVarIfChanged(root, '--lg-blur-modal', (lite ? Math.min(state.modalBlur, 4) : state.modalBlur) + 'px');
     setRootVarIfChanged(root, '--lg-rim-shine', state.on ? String(state.rim) : '0');
     setRootVarIfChanged(root, '--lg-glass-bend', String(state.bend));
@@ -140,14 +142,47 @@
   /* -------------------------------------------------- 桌面 Chromium SVG 折射引擎 */
   var svgFilterCache = new Map();
   var svgApplied = new Map();
-  var offscreenCards = new Set();
+  var backdropNodes = new Map();
   var svgSeq = 0;
   var engineMode = 'frost';
   var desktopObs = null;
-  var intersectObs = null;
   var observedCleanRoot = null;
   var rafId = 0;
   var scanTimer = 0;
+  var touchPauseTimer = 0;
+
+  function clearTouchPause() {
+    clearTimeout(touchPauseTimer);
+    touchPauseTimer = 0;
+    if (document.documentElement) document.documentElement.classList.remove('urppp-lg-touching');
+  }
+
+  function needsIsolatedBackdrop(el) {
+    if (!el) return false;
+    return el.id === 'urppp-settings-panel' ||
+      (el.classList && (el.classList.contains('uc-modal') || el.classList.contains('cal-dialog')));
+  }
+
+  function getOrCreateBackdropNode(hostEl) {
+    var existing = backdropNodes.get(hostEl);
+    if (existing && existing.parentNode === hostEl) return existing;
+    var node = document.createElement('div');
+    node.className = 'urppp-lg-backdrop';
+    node.setAttribute('aria-hidden', 'true');
+    hostEl.insertBefore(node, hostEl.firstChild);
+    hostEl.setAttribute('data-lg-backdrop', '1');
+    backdropNodes.set(hostEl, node);
+    return node;
+  }
+
+  function removeBackdropNode(hostEl) {
+    var node = backdropNodes.get(hostEl);
+    if (node) {
+      try { node.remove(); } catch (_) {}
+      backdropNodes.delete(hostEl);
+    }
+    if (hostEl && hostEl.removeAttribute) hostEl.removeAttribute('data-lg-backdrop');
+  }
 
   function ensureSvgDefs() {
     var root = document.getElementById(SVG_ID);
@@ -277,17 +312,21 @@
       el.style.removeProperty('backdrop-filter');
       el.style.removeProperty('-webkit-backdrop-filter');
       el.removeAttribute('data-lg-native');
+      removeBackdropNode(el);
     });
     svgApplied.clear();
+    backdropNodes.forEach(function (node, hostEl) {
+      try { node.remove(); } catch (_) {}
+      if (hostEl && hostEl.removeAttribute) hostEl.removeAttribute('data-lg-backdrop');
+    });
+    backdropNodes.clear();
     var svg = document.getElementById(SVG_ID);
     if (svg) svg.remove();
     svgFilterCache.clear();
-    offscreenCards.clear();
   }
 
   function detachDesktopObservers() {
     if (desktopObs) { desktopObs.disconnect(); desktopObs = null; }
-    if (intersectObs) { intersectObs.disconnect(); intersectObs = null; }
     observedCleanRoot = null;
     clearTimeout(scanTimer);
     scanTimer = 0;
@@ -298,17 +337,6 @@
       detachDesktopObservers();
       return;
     }
-    if (!intersectObs && typeof IntersectionObserver !== 'undefined') {
-      intersectObs = new IntersectionObserver(function (entries) {
-        var changed = false;
-        for (var i = 0; i < entries.length; i++) {
-          var e = entries[i];
-          if (e.isIntersecting) { if (offscreenCards.delete(e.target)) changed = true; }
-          else if (!offscreenCards.has(e.target)) { offscreenCards.add(e.target); changed = true; }
-        }
-        if (changed) scheduleSync(16);
-      }, { rootMargin: '160px 0px' });
-    }
     if (!desktopObs) {
       desktopObs = new MutationObserver(function (muts) {
         for (var i = 0; i < muts.length; i++) {
@@ -316,7 +344,7 @@
           if (m.type === 'childList') {
             for (var a = 0; a < m.addedNodes.length; a++) {
               var n = m.addedNodes[a];
-              if (n.nodeType === 1 && n.id !== SEC_ID && n.id !== SVG_ID && n.id !== 'urppp-bg-svg-layer' && n.id !== 'urppp-bg-video-layer') {
+              if (n.nodeType === 1 && n.id !== SEC_ID && n.id !== SVG_ID && n.id !== 'urppp-bg-svg-layer' && n.id !== 'urppp-bg-video-layer' && !(n.classList && n.classList.contains('urppp-lg-backdrop'))) {
                 scheduleSync(48);
                 return;
               }
@@ -387,13 +415,12 @@
 
         seen.add(el);
         keep.add(el);
-        if (group.role === 'card' && intersectObs) intersectObs.observe(el);
 
         var isFlush = group.role === 'chrome';
         var area = ow * oh;
         var isLargeCard = !isOv && area > 200000;
         var blurPx = isOv ? state.modalBlur : (isFlush ? Math.min(state.uiBlur, 8) : state.uiBlur);
-        var allowSvg = !isFlush && state.bend > 0.05 && (isOv || (!offscreenCards.has(el) && (!isLargeCard || state.clear || state.uiBlur <= 4)));
+        var allowSvg = !isFlush && state.bend > 0.05 && (isOv || !isLargeCard || state.clear || state.uiBlur <= 4);
         var filterVal = '';
         if (allowSvg) {
           var cs = getComputedStyle(el);
@@ -410,9 +437,10 @@
         } else {
           filterVal = 'blur(' + blurPx + 'px) saturate(' + satStr + ')';
         }
+        var targetEl = needsIsolatedBackdrop(el) ? getOrCreateBackdropNode(el) : el;
         if (svgApplied.get(el) !== filterVal) {
-          el.style.setProperty('backdrop-filter', filterVal, 'important');
-          el.style.setProperty('-webkit-backdrop-filter', filterVal, 'important');
+          targetEl.style.setProperty('backdrop-filter', filterVal, 'important');
+          targetEl.style.setProperty('-webkit-backdrop-filter', filterVal, 'important');
           svgApplied.set(el, filterVal);
         }
         if (el.getAttribute('data-lg-native') !== '1') el.setAttribute('data-lg-native', '1');
@@ -424,6 +452,7 @@
         el.style.removeProperty('backdrop-filter');
         el.style.removeProperty('-webkit-backdrop-filter');
         el.removeAttribute('data-lg-native');
+        removeBackdropNode(el);
         svgApplied.delete(el);
       }
     });
@@ -445,6 +474,7 @@
 
   function teardownAll() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    clearTouchPause();
     detachDesktopObservers();
     clearSvgAll();
     applyRootVars();
@@ -558,11 +588,27 @@
     syncTip();
   }
 
+  // 移动端液态玻璃 + 动态壁纸下，手指按下瞬间暂歇壁纸位移 320ms（位移 <0.3px 肉眼无感），
+  // 立即清空 GPU 连续离屏模糊排队，让按钮按压与界面切换跟手响应
+  document.addEventListener('pointerdown', function () {
+    if (!isSkinActive() || !isMobileLiteActive()) return;
+    var root = document.documentElement;
+    if (!root || !root.classList.contains('urppp-custom-bg-animated')) return;
+    root.classList.add('urppp-lg-touching');
+    clearTimeout(touchPauseTimer);
+    touchPauseTimer = setTimeout(clearTouchPause, 320);
+  }, { passive: true, capture: true });
+
   document.addEventListener('click', function (ev) {
     var t = ev.target;
     if (!t || !t.closest) return;
     if (t.closest('#urppp-nav-settings, #uc-settings')) {
-      if (isSkinActive()) setTimeout(ensureSection, 24);
+      if (isSkinActive()) {
+        setTimeout(function () {
+          ensureSection();
+          if (!isMobileLiteActive()) scheduleSync(16);
+        }, 24);
+      }
       return;
     }
     var toggle = t.closest('#' + SEC_ID + ' [data-lg-toggle]');
@@ -610,7 +656,10 @@
       isSkinActive() ? '1' : '0',
       cl.contains('urppp-mobile') ? '1' : '0',
       cl.contains('urppp-custom-bg') ? '1' : '0',
-      cl.contains('urppp-theme-dark') ? '1' : '0'
+      cl.contains('urppp-theme-dark') ? '1' : '0',
+      cl.contains('urppp-settings-open') ? '1' : '0',
+      cl.contains('urppp-modal-open') ? '1' : '0',
+      cl.contains('urppp-drawer-open') ? '1' : '0'
     ].join('|');
   }
   var lastRootSig = readRootSig();
@@ -618,10 +667,12 @@
   rootObs = new MutationObserver(function () {
     var nextSig = readRootSig();
     if (nextSig === lastRootSig) return;
+    var prevCore = lastRootSig.slice(0, 7);
+    var nextCore = nextSig.slice(0, 7);
     lastRootSig = nextSig;
     if (!isSkinActive()) { teardownAll(); return; }
-    applyRootVars();
-    if (!isMobileLiteActive()) scheduleSync();
+    if (prevCore !== nextCore) applyRootVars();
+    if (!isMobileLiteActive()) scheduleSync(16);
   });
   rootObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-urppp-skin', 'class'] });
 
