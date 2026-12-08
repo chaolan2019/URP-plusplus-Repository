@@ -124,7 +124,7 @@
       "type": "theme",
       "name": "液态玻璃",
       "description": "Apple Liquid Glass 蓝白与深灰材质层，配合自定义背景与光学引擎插件可呈现真实斜面折射与色散。",
-      "version": "2.0.18",
+      "version": "2.1.0",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -145,14 +145,14 @@
       "dynamic": true,
       "palettes": false,
       "cardCss": "#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]{position:relative!important;overflow:hidden!important;background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(236,244,255,.68) 55%,rgba(255,255,255,.78))!important;color:#1D1D1F!important;border:1px solid rgba(255,255,255,.76)!important;border-radius:18px!important;outline:none!important;box-shadow:0 4px 16px rgba(0,0,0,.06),inset 0 1px 0 rgba(255,255,255,.88)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;padding-bottom:54px!important;transition:background .18s ease,border-color .18s ease,box-shadow .18s ease!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]:hover{background:rgba(255,255,255,.64)!important;transform:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"].is-active{outline:none!important;border-color:rgba(0,113,227,.45)!important;box-shadow:0 4px 18px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.92)!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-meta{color:inherit!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply{background:rgba(0,113,227,.88)!important;color:#FFFFFF!important;border:1px solid rgba(255,255,255,.28)!important;border-radius:999px!important;box-shadow:none!important;transition:background .16s ease,border-color .16s ease!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply:not(:disabled):hover{background:rgba(0,113,227,1)!important;transform:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.is-current{background:rgba(29,29,31,.08)!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.14)!important;box-shadow:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del{background:transparent!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.18)!important;border-radius:999px!important;box-shadow:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo:hover,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del:hover{background:rgba(29,29,31,.06)!important;border-color:rgba(29,29,31,.32)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]{background:rgba(255,255,255,.07)!important;color:#F5F5F7!important;border-color:rgba(255,255,255,.14)!important;box-shadow:0 6px 20px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.16)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]:hover{background:rgba(255,255,255,.10)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"].is-active{outline:none!important;border-color:rgba(255,255,255,.32)!important;box-shadow:0 6px 22px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.22)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply{background:rgba(10,132,255,.88)!important;color:#FFFFFF!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply:not(:disabled):hover{background:rgba(10,132,255,1)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.is-current{background:rgba(255,255,255,.11)!important;color:#F5F5F7!important;border:1px solid rgba(255,255,255,.16)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo,html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del{background:transparent!important;color:#F5F5F7!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo:hover,html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del:hover{background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.32)!important}",
-      "signature": "NMPUyQhrg9yLb8Tr1iojzSyJQEf00t1BhVtOwN09CgW3T0RJzbbPOQw9OBjdg61TKECBPJaeZ5NZ/vNpEeqqDg=="
+      "signature": "x5gGybIlebwxQbv1pFYvtvKcTtgpNA0e4+XcWxMTFOK+2H6oAKef/EED4T6HfY42BiQVEGX8mLx7TgURBeC/Bw=="
     },
     {
       "id": "liquid-glass-refract",
       "type": "plugin",
       "name": "液态玻璃光学引擎",
       "description": "GPU 合成器原生折射、边缘色散与双源高光引擎（滚动零 JS 重绘，原生边界弹性与弹窗透出底层卡片共存，移动端自动轻量化护航）。",
-      "version": "2.0.18",
+      "version": "2.1.0",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -162,7 +162,7 @@
         "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/liquid-glass.plugin.js"
       ],
       "allowJS": true,
-      "signature": "ukG2xl6Be8LfCTxirZaigb9LXpTPx7wM5a2M2pdRh542lo/wmDo/6KzX8iwuJIB81CO7/EfLRxHQ7k5ZU6c8Cw=="
+      "signature": "EuVt1yAk47BOi0t/P9xMarTt5Xk74JQ1IUu8tt/UI1DkDhATGqezsEh/BgodZZuZ8IVzlVdQQO/AlheH+h4oAg=="
     }
   ],
   "pubkey": "lms9OwNzptGujodtFe/M2QDVNVLAX+y2BiRkr31G8Pw="
