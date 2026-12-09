@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.5 (修复移动端/关闭档设置分区丢失)
+ * URP++ 插件：液态玻璃光学引擎（liquid-glass-refract） v2.1.6 (逐角独立圆角折射 + 离屏画布复用 + 浮层光学分层校准)
  *
  * 架构原则：
  *  1. 轻量档（lite，移动端默认、低配核显可选）：
@@ -8,29 +8,29 @@
  *     - 移动端大面积滚动浮层（设置/弹窗/抽屉）跳过会打破 TBDR 分块缓存的全屏 SVG 位移贴图，
  *       改走单通道硬件磨砂 + 双源定向高光边，仅对小面积非滚动轻提示/确认框启用紧凑折射。
  *  2. 完整档（full，桌面端默认、旗舰手机可选）：
- *     - 全卡片与浮层启用像素对齐 SVG 斜面折射与色散（超高滚动卡自动降载防白块）；
- *     - 含滚动区的设置/弹窗全部采用外部兄弟背板隔离。
+ *     - 全卡片与浮层启用逐角独立圆角像素对齐 SVG 斜面折射与色散（超高滚动卡自动降载防白块）；
+ *     - 含滚动区的设置/弹窗全部采用外部兄弟背板隔离；离屏烘焙画布复用减少重分配。
  *  3. 关闭档（off）：纯硬件轻磨砂，零 SVG 与零高光边。
  * ========================================================================== */
 (function () {
   'use strict';
 
   var ID = 'liquid-glass-refract';
-  var VERSION = '2.1.5';
+  var VERSION = '2.1.6';
   var SEC_ID = 'urppp-lg-sec';
   var STYLE_ID = 'urppp-lg-plugin-style';
   var SVG_ID = 'urppp-lg-svg-defs';
   var host = (typeof window.__urpppPlugin === 'object' && window.__urpppPlugin) || null;
 
   var PRESETS = {
-    apple: { label: 'Apple 标准', clear: false, bend: 1.85, dispersion: 0.72, uiBlur: 10, modalBlur: 2.0, rim: 0.44 },
-    clear: { label: '晶透强折射', clear: true,  bend: 2.35, dispersion: 1.10, uiBlur: 4,  modalBlur: 1.0, rim: 0.62 },
-    soft:  { label: '柔雾护眼',   clear: false, bend: 1.35, dispersion: 0.40, uiBlur: 18, modalBlur: 6.0, rim: 0.34 },
-    prism: { label: '强色散',     clear: false, bend: 2.50, dispersion: 1.80, uiBlur: 6,  modalBlur: 1.5, rim: 0.56 }
+    apple: { label: 'Apple 标准', clear: false, bend: 1.85, dispersion: 0.72, uiBlur: 10, modalBlur: 8.0, rim: 0.44 },
+    clear: { label: '晶透强折射', clear: true,  bend: 2.35, dispersion: 1.10, uiBlur: 4,  modalBlur: 1.5, rim: 0.62 },
+    soft:  { label: '柔雾护眼',   clear: false, bend: 1.35, dispersion: 0.40, uiBlur: 18, modalBlur: 12.0, rim: 0.34 },
+    prism: { label: '强色散',     clear: false, bend: 2.50, dispersion: 1.80, uiBlur: 6,  modalBlur: 2.0, rim: 0.56 }
   };
 
   var TARGET_GROUPS = [
-    { role: 'modal',  sel: '#urppp-clean-root .uc-modal, #urppp-cal-modal .cal-dialog, .modal.in .modal-content, .modal.show .modal-content, #urppp-confirm, #urppp-dl-progress, #urppp-toast' },
+    { role: 'modal',  sel: '#urppp-clean-root .uc-modal, #urppp-cal-modal .cal-dialog, .modal.in .modal-content, .modal.show .modal-content, #urppp-confirm, #urppp-dl-progress, #urppp-toast:not(.urppp-toast-stack), #urppp-toast.urppp-toast-stack .urppp-toast-item' },
     { role: 'panel',  sel: '#urppp-settings-panel, html > #urpppp-subpanel' },
     { role: 'drawer', sel: '#sidebar.urppp-clean-sidebar.display' },
     { role: 'chrome', sel: '#urppp-clean-root.open .uc-top, #urppp-clean-root.open .uc-tabbar, #navbar, #sidebar:not(.urppp-clean-sidebar)' },
@@ -72,7 +72,7 @@
     bend: readNum('bend', 1.85, 0, 3.0),
     dispersion: readNum('dispersion', 0.72, 0, 2.0),
     uiBlur: readNum('uiBlur', 10, 0, 24),
-    modalBlur: readNum('modalBlur', 2.0, 0, 12),
+    modalBlur: readNum('modalBlur', 8.0, 0, 16),
     rim: readNum('rim', 0.44, 0, 1.0)
   };
 
@@ -160,7 +160,7 @@
       mutatedClass = true;
     }
     setRootVarIfChanged(root, '--lg-blur', (isLite ? Math.min(state.uiBlur, 4) : state.uiBlur) + 'px');
-    setRootVarIfChanged(root, '--lg-blur-modal', (isLite ? Math.min(state.modalBlur, 4) : state.modalBlur) + 'px');
+    setRootVarIfChanged(root, '--lg-blur-modal', (isLite ? Math.min(state.modalBlur, 10) : state.modalBlur) + 'px');
     setRootVarIfChanged(root, '--lg-rim-shine', mode === 'off' ? '0' : String(state.rim));
     setRootVarIfChanged(root, '--lg-glass-bend', String(state.bend));
     setRootVarIfChanged(root, '--lg-glass-dispersion', isLite ? '0' : String(state.dispersion));
@@ -279,18 +279,36 @@
     return defs;
   }
 
-  function buildDisplacementMap(w, h, radius, depth, bend, isOverlay, compact) {
+  var scratchCanvas = null;
+  var scratchCtx = null;
+
+  function acquireScratchCanvas(cols, rows) {
+    if (!scratchCanvas) {
+      scratchCanvas = document.createElement('canvas');
+      scratchCtx = scratchCanvas.getContext('2d');
+    }
+    if (scratchCanvas.width !== cols || scratchCanvas.height !== rows) {
+      scratchCanvas.width = cols;
+      scratchCanvas.height = rows;
+    }
+    return { canvas: scratchCanvas, ctx: scratchCtx };
+  }
+
+  function buildDisplacementMap(w, h, radii, depth, bend, isOverlay, compact) {
     // 边缘折射只在 14~24px 斜面有效；轻量档 64px / 完整档 96px 上限可保持边缘顺滑且大幅提速 PNG 编解码
     var ratio = compact ? 0.12 : (isOverlay ? 0.18 : 0.16);
     var maxSide = compact ? 64 : (isOverlay ? 96 : 84);
     var cols = clamp(Math.round(w * ratio), 32, maxSide);
     var rows = clamp(Math.round(h * ratio), 32, maxSide);
     var hw = w / 2, hh = h / 2;
-    var r = clamp(radius, 0, Math.min(hw, hh));
-    var turn = Math.min(Math.max(r, depth), Math.min(hw, hh));
-    var c = document.createElement('canvas');
-    c.width = cols; c.height = rows;
-    var ctx = c.getContext('2d');
+    var maxR = Math.min(hw, hh);
+    var rTL = clamp(radii[0], 0, maxR);
+    var rTR = clamp(radii[1], 0, maxR);
+    var rBR = clamp(radii[2], 0, maxR);
+    var rBL = clamp(radii[3], 0, maxR);
+    var scratch = acquireScratchCanvas(cols, rows);
+    var c = scratch.canvas;
+    var ctx = scratch.ctx;
     var img = ctx.createImageData(cols, rows);
     var d = img.data;
     var capPull = compact ? 18 : (isOverlay ? 40 : 28);
@@ -300,6 +318,9 @@
       var py = ((row + 0.5) / rows) * h - hh;
       for (var col = 0; col < cols; col++) {
         var px = ((col + 0.5) / cols) * w - hw;
+        // 逐象限取独立圆角半径，精准还原贴底抽屉等非对称圆角
+        var r = py < 0 ? (px < 0 ? rTL : rTR) : (px < 0 ? rBL : rBR);
+        var turn = Math.min(Math.max(r, depth), maxR);
         var qx = Math.abs(px) - hw + r;
         var qy = Math.abs(py) - hh + r;
         var dist = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
@@ -331,11 +352,12 @@
     return { href: c.toDataURL(), scale: maxPull * 2 };
   }
 
-  function getSvgFilterId(w, h, radius, bend, dispersion, isOverlay, dispMode, compact) {
+  function getSvgFilterId(w, h, radii, bend, dispersion, isOverlay, dispMode, compact) {
     var qw = Math.max(24, Math.ceil(w / 8) * 8);
     var qh = Math.max(24, Math.ceil(h / 8) * 8);
-    var qr = Math.round(radius / 2) * 2;
-    var key = (compact ? 'M' : (isOverlay ? 'O' : 'C')) + (dispMode || 0) + '_' + qw + 'x' + qh + '_' + qr + '_' + Math.round(bend * 10) + '_' + Math.round((dispersion || 0) * 10);
+    var qr = radii.map(function (v) { return Math.round(v / 2) * 2; });
+    var rSig = (qr[0] === qr[1] && qr[1] === qr[2] && qr[2] === qr[3]) ? String(qr[0]) : qr.join('-');
+    var key = (compact ? 'M' : (isOverlay ? 'O' : 'C')) + (dispMode || 0) + '_' + qw + 'x' + qh + '_' + rSig + '_' + Math.round(bend * 10) + '_' + Math.round((dispersion || 0) * 10);
     if (svgFilterCache.has(key)) return svgFilterCache.get(key);
 
     var depth = isOverlay ? clamp(Math.min(qw, qh) * 0.12, 14, 26) : clamp(Math.min(qw, qh) * 0.11, 12, 22);
@@ -543,13 +565,19 @@
         var usedFid = '';
         if (allowSvg) {
           var cs = getComputedStyle(el);
-          var radius = clamp(parseFloat(cs.borderTopLeftRadius) || 0, 0, Math.min(ow, oh) * 0.5);
+          var maxRad = Math.min(ow, oh) * 0.5;
+          var radii = [
+            clamp(parseFloat(cs.borderTopLeftRadius) || 0, 0, maxRad),
+            clamp(parseFloat(cs.borderTopRightRadius) || 0, 0, maxRad),
+            clamp(parseFloat(cs.borderBottomRightRadius) || 0, 0, maxRad),
+            clamp(parseFloat(cs.borderBottomLeftRadius) || 0, 0, maxRad)
+          ];
           var dispMode = 0;
           if (!isLite && state.dispersion > 0.05) {
             if (group.role === 'panel') dispMode = state.dispersion >= 0.45 ? 2 : 0;
             else if (isOv || (!isLargeCard && state.uiBlur <= 6)) dispMode = 3;
           }
-          usedFid = getSvgFilterId(ow, oh, radius, state.bend, dispMode ? state.dispersion : 0, isOv, dispMode, isLite || isLargeCard);
+          usedFid = getSvgFilterId(ow, oh, radii, state.bend, dispMode ? state.dispersion : 0, isOv, dispMode, isLite || isLargeCard);
           if (isLite) {
             filterVal = blurPx > 0.1
               ? ('url(#' + usedFid + ') blur(' + blurPx + 'px)')
@@ -703,7 +731,7 @@
         '<label class="urppp-lg-row" data-lg-row="bend"><span>折射弯折</span><input type="range" min="0" max="3" step="0.05" data-lg-range="bend"><span class="urppp-lg-val" data-lg-val="bend"></span></label>' +
         '<label class="urppp-lg-row" data-lg-row="dispersion"><span>边缘色散</span><input type="range" min="0" max="2" step="0.05" data-lg-range="dispersion"><span class="urppp-lg-val" data-lg-val="dispersion"></span></label>' +
         '<label class="urppp-lg-row" data-lg-row="uiBlur"><span>界面模糊</span><input type="range" min="0" max="24" step="1" data-lg-range="uiBlur"><span class="urppp-lg-val" data-lg-val="uiBlur"></span></label>' +
-        '<label class="urppp-lg-row" data-lg-row="modalBlur"><span>弹窗/设置模糊</span><input type="range" min="0" max="12" step="0.5" data-lg-range="modalBlur"><span class="urppp-lg-val" data-lg-val="modalBlur"></span></label>' +
+        '<label class="urppp-lg-row" data-lg-row="modalBlur"><span>弹窗/设置模糊</span><input type="range" min="0" max="16" step="0.5" data-lg-range="modalBlur"><span class="urppp-lg-val" data-lg-val="modalBlur"></span></label>' +
         '<label class="urppp-lg-row" data-lg-row="rim"><span>边缘高光</span><input type="range" min="0" max="1" step="0.05" data-lg-range="rim"><span class="urppp-lg-val" data-lg-val="rim"></span></label>' +
       '</div>' +
       '<p class="urppp-lg-tip" id="urppp-lg-tip"></p>';

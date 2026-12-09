@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.1.4 (修复移动端滑动不跟手 + 零触控主线程干扰)
+ * URP++ 主题：液态玻璃（liquid-glass） v2.1.5 (光学分层校准：浅色无黑边高可读、暗色提亮内缘、浮层 8px 稳态磨砂 + 堆叠 Toast 适配)
  * 作用域：html[data-urppp-skin="liquid-glass"]
  * 原则：零 html 级 :has()、桌面外部兄弟背板隔离浮层滚动树、打开浮层即卸底层模糊、
  *       移动端触控滚动容器零 transform 干扰、轻量档与完整档分层清晰。
@@ -8,33 +8,33 @@
 /* ---------- 1. 材质与色板变量（亮 / 暗 / 动态配色 / 晶透） ---------- */
 html[data-urppp-skin="liquid-glass"]{
   --radius:20px!important;--radius-sm:12px!important;
-  --bg:#F5F5F7!important;--surface:var(--lg-glass)!important;--input-bg:rgba(255,255,255,.64)!important;
+  --bg:#F5F5F7!important;--surface:var(--lg-glass)!important;--input-bg:rgba(255,255,255,.72)!important;
   --text:#1D1D1F!important;--text-secondary:rgba(29,29,31,.68)!important;--text-muted:rgba(29,29,31,.48)!important;
-  --border:rgba(0,0,0,.08)!important;--border-focus:var(--urppp-accent,#0071E3)!important;
+  --border:rgba(0,0,0,.07)!important;--border-focus:var(--urppp-accent,#0071E3)!important;
   --primary:var(--urppp-accent,#0071E3)!important;--primary-hover:var(--urppp-accent-hover,#0077ED)!important;
   --primary-foreground:#FFF!important;--urppp-action-color:#FFF!important;
   --ring:var(--urppp-accent-ring,rgba(0,113,227,.22))!important;
   --success:#34C759!important;--danger:#FF3B30!important;--warning:#FF9500!important;--info:#007AFF!important;
-  --shadow:0 12px 32px -18px rgba(15,23,42,.20),0 2px 6px rgba(15,23,42,.06)!important;
-  --lg-glass:rgba(255,255,255,.52);--lg-glass-soft:rgba(255,255,255,.42);
-  --lg-glass-modal:rgba(255,255,255,.46);--lg-glass-panel:rgba(250,250,252,.56);
-  --lg-subpanel-solid:#F8F8FA;--lg-within:rgba(0,0,0,.048);--lg-within-hover:rgba(0,0,0,.085);
-  --lg-edge:rgba(0,0,0,.08);--lg-rim:rgba(255,255,255,.76);
-  --lg-blur:14px;--lg-blur-modal:2px;--lg-sat:1.60;--lg-rim-shine:0.44;
+  --shadow:0 12px 32px -16px rgba(15,23,42,.18),0 2px 8px rgba(15,23,42,.06)!important;
+  --lg-glass:rgba(255,255,255,.76);--lg-glass-soft:rgba(255,255,255,.64);
+  --lg-glass-modal:rgba(255,255,255,.62);--lg-glass-panel:rgba(252,252,254,.68);
+  --lg-subpanel-solid:#F8F8FA;--lg-within:rgba(0,0,0,.045);--lg-within-hover:rgba(0,0,0,.085);
+  --lg-edge:transparent;--lg-rim:rgba(255,255,255,.88);
+  --lg-blur:12px;--lg-blur-modal:8px;--lg-sat:1.52;--lg-rim-shine:0.44;
   color-scheme:light;
 }
 html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{
   --bg:#1C1C1E!important;--surface:var(--lg-glass)!important;--input-bg:rgba(255,255,255,.09)!important;
   --text:#F5F5F7!important;--text-secondary:rgba(235,235,245,.66)!important;--text-muted:rgba(235,235,245,.46)!important;
-  --border:rgba(255,255,255,.11)!important;--border-focus:var(--urppp-accent,#0A84FF)!important;
+  --border:rgba(255,255,255,.12)!important;--border-focus:var(--urppp-accent,#0A84FF)!important;
   --primary:var(--urppp-accent,#0A84FF)!important;--primary-hover:var(--urppp-accent-hover,#409CFF)!important;
   --ring:var(--urppp-accent-ring,rgba(10,132,255,.28))!important;
   --success:#30D158!important;--danger:#FF453A!important;--warning:#FF9F0A!important;--info:#0A84FF!important;
-  --shadow:0 18px 44px -20px rgba(0,0,0,.62),0 2px 8px rgba(0,0,0,.32)!important;
-  --lg-glass:rgba(44,44,50,.52);--lg-glass-soft:rgba(32,32,38,.48);
-  --lg-glass-modal:rgba(34,36,44,.48);--lg-glass-panel:rgba(32,34,42,.56);
+  --shadow:0 18px 44px -20px rgba(0,0,0,.64),0 2px 8px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.48)!important;
+  --lg-glass:rgba(40,40,44,.62);--lg-glass-soft:rgba(30,30,36,.56);
+  --lg-glass-modal:rgba(34,36,44,.60);--lg-glass-panel:rgba(32,34,42,.64);
   --lg-subpanel-solid:#1A1A1E;--lg-within:rgba(255,255,255,.075);--lg-within-hover:rgba(255,255,255,.13);
-  --lg-edge:rgba(255,255,255,.11);--lg-rim:rgba(255,255,255,.18);--lg-rim-shine:0.28;
+  --lg-edge:rgba(255,255,255,.16);--lg-rim:rgba(255,255,255,.42);--lg-rim-shine:0.36;
   color-scheme:dark;
 }
 html[data-urppp-skin="liquid-glass"].urppp-theme-scu-red{
@@ -177,7 +177,8 @@ html[data-urppp-skin="liquid-glass"] #urppp-cal-modal:not(.open) .cal-dialog::be
 html[data-urppp-skin="liquid-glass"] .modal-content,
 html[data-urppp-skin="liquid-glass"] #urppp-confirm,
 html[data-urppp-skin="liquid-glass"] #urppp-dl-progress,
-html[data-urppp-skin="liquid-glass"] #urppp-toast,
+html[data-urppp-skin="liquid-glass"] #urppp-toast:not(.urppp-toast-stack),
+html[data-urppp-skin="liquid-glass"] #urppp-toast.urppp-toast-stack .urppp-toast-item,
 html[data-urppp-skin="liquid-glass"] > #urpppp-subpanel{
   background:var(--lg-glass-modal)!important;border:1px solid var(--lg-edge)!important;border-radius:var(--radius)!important;
   box-shadow:var(--shadow),inset 0 1px 0 var(--lg-rim)!important;

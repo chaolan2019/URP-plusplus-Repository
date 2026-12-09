@@ -1,7 +1,7 @@
 {
   "name": "SCU URP++ 主题与插件仓库",
   "version": 1,
-  "updated": "2026-12-02",
+  "updated": "2026-12-09",
   "items": [
     {
       "id": "flat",
@@ -123,8 +123,8 @@
       "id": "liquid-glass",
       "type": "theme",
       "name": "液态玻璃",
-      "description": "Apple Liquid Glass 蓝白与深灰材质层，配合自定义背景与光学引擎插件可呈现真实斜面折射与色散。",
-      "version": "2.1.4",
+      "description": "Apple Liquid Glass 蓝白与深灰材质层，浅暗光学分层校准（无黑边卡片、8px 稳态浮层与堆叠提示适配），配合光学引擎呈现真实斜面折射与色散。",
+      "version": "2.1.5",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -145,14 +145,14 @@
       "dynamic": true,
       "palettes": false,
       "cardCss": "#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]{position:relative!important;overflow:hidden!important;background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(236,244,255,.68) 55%,rgba(255,255,255,.78))!important;color:#1D1D1F!important;border:1px solid rgba(255,255,255,.76)!important;border-radius:18px!important;outline:none!important;box-shadow:0 4px 16px rgba(0,0,0,.06),inset 0 1px 0 rgba(255,255,255,.88)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;padding-bottom:54px!important;transition:background .18s ease,border-color .18s ease,box-shadow .18s ease!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]:hover{background:rgba(255,255,255,.64)!important;transform:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"].is-active{outline:none!important;border-color:rgba(0,113,227,.45)!important;box-shadow:0 4px 18px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.92)!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-meta{color:inherit!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply{background:rgba(0,113,227,.88)!important;color:#FFFFFF!important;border:1px solid rgba(255,255,255,.28)!important;border-radius:999px!important;box-shadow:none!important;transition:background .16s ease,border-color .16s ease!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply:not(:disabled):hover{background:rgba(0,113,227,1)!important;transform:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.is-current{background:rgba(29,29,31,.08)!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.14)!important;box-shadow:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del{background:transparent!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.18)!important;border-radius:999px!important;box-shadow:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo:hover,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del:hover{background:rgba(29,29,31,.06)!important;border-color:rgba(29,29,31,.32)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]{background:rgba(255,255,255,.07)!important;color:#F5F5F7!important;border-color:rgba(255,255,255,.14)!important;box-shadow:0 6px 20px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.16)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]:hover{background:rgba(255,255,255,.10)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"].is-active{outline:none!important;border-color:rgba(255,255,255,.32)!important;box-shadow:0 6px 22px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.22)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply{background:rgba(10,132,255,.88)!important;color:#FFFFFF!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply:not(:disabled):hover{background:rgba(10,132,255,1)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.is-current{background:rgba(255,255,255,.11)!important;color:#F5F5F7!important;border:1px solid rgba(255,255,255,.16)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo,html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del{background:transparent!important;color:#F5F5F7!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo:hover,html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del:hover{background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.32)!important}",
-      "signature": "hOLw/5Quf5kOT2L4DcwBWLz4yhJhN+lG32ndjI566X84DsW1kvNjboLIvygS0i8KRApvBLMBWOngnWnYjgQ2CA=="
+      "signature": "ARlFQAP/cupNWytYyC89M8jemW+GT3W3e+aOmviUwHpoTafzkpo9IYmFxZQqTDfcJVU4cI6AL8eNg+BwdoRwAQ=="
     },
     {
       "id": "liquid-glass-refract",
       "type": "plugin",
       "name": "液态玻璃光学引擎",
-      "description": "三档折射架构（关闭 / 轻量 / 完整）：桌面焦点浮层外部背板隔离折射，移动端轻量档零全屏 SVG 回读与触屏打断，兼顾跟手度与双源高光。",
-      "version": "2.1.5",
+      "description": "三档折射架构（关闭 / 轻量 / 完整）：支持逐角独立圆角折射（不对称底栏抽屉无漏角）、离屏画布复用与浮层 8px 稳态磨砂，兼顾跟手度与双源高光。",
+      "version": "2.1.6",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -162,7 +162,7 @@
         "https://cdn.jsdelivr.net/gh/chaolan2019/URP-plusplus-Repository@main/plugins/liquid-glass.plugin.js"
       ],
       "allowJS": true,
-      "signature": "B2SRkY51k6ooEVchmrCI/aVhOK6eyBEk8tWuAe61N9QkhD/2soR4oCDCjfJDUZQZtWa/58pIetrg6/DyJF+HDA=="
+      "signature": "F9rko6wKyi4YyZIdXdYn30BHrOt/L6tx7YeTEFrdjQOTJzaco9PTc8KScS3kjKqGAwbo1RZVfhv2kLnnwEjKDQ=="
     }
   ],
   "pubkey": "lms9OwNzptGujodtFe/M2QDVNVLAX+y2BiRkr31G8Pw="
