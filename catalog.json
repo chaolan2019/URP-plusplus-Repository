@@ -83,7 +83,7 @@
       "type": "theme",
       "name": "新拟物",
       "description": "同色双阴影凸起/内凹，立体柔和。支持暗色，不支持动态配色。",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "1.9.4",
@@ -101,7 +101,7 @@
       "dark": true,
       "dynamic": false,
       "palettes": false,
-      "signature": "PCBKMnZWIbxFzERXO0ktxU4NZoY/+/+EetfJgb1e8nPOWma2FGEeMBSsDR8Ep6mJDYUNcPKAo6x16PYPWfJgBQ=="
+      "signature": "NLkiCs1r8nAZIIf79CMAQpbvsG1/OWYYkvVl4uL7tWsHLMr1Dc59Njr/789m0mdzw+90CNFkQ/e/c8KoYGWUDw=="
     },
     {
       "id": "assist",

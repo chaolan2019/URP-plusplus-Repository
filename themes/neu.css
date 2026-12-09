@@ -153,7 +153,6 @@
           html[data-urppp-skin="neu"] #urppp-root .ubtn,
           html[data-urppp-skin="neu"] #urppp-root .ut button,
           html[data-urppp-skin="neu"] #urppp-clean-root .uc-btn,
-          html[data-urppp-skin="neu"] #urppp-clean-root .uc-tabbar button,
           html[data-urppp-skin="neu"] #urppp-clean-root .uc-build-grid button,
           html[data-urppp-skin="neu"] #urppp-settings-panel .urppp-set-btn,
           html[data-urppp-skin="neu"] #urppp-settings-panel .urppp-set-mode,
@@ -178,7 +177,6 @@
           html[data-urppp-skin="neu"] #urppp-root .ubtn:hover,
           html[data-urppp-skin="neu"] #urppp-root .ut button:hover,
           html[data-urppp-skin="neu"] #urppp-clean-root .uc-btn:hover,
-          html[data-urppp-skin="neu"] #urppp-clean-root .uc-tabbar button:hover,
           html[data-urppp-skin="neu"] #urppp-clean-root .uc-build-grid button:hover,
           html[data-urppp-skin="neu"] #urppp-settings-panel .urppp-set-btn:hover:not(:disabled),
           html[data-urppp-skin="neu"] #urppp-settings-panel .urppp-set-mode:hover:not(:disabled),
@@ -199,7 +197,6 @@
           html[data-urppp-skin="neu"] #urppp-root .ubtn:active,
           html[data-urppp-skin="neu"] #urppp-root .ut button.ac,
           html[data-urppp-skin="neu"] #urppp-clean-root .uc-btn:active,
-          html[data-urppp-skin="neu"] #urppp-clean-root .uc-tabbar button.ac,
           html[data-urppp-skin="neu"] #urppp-clean-root .uc-build-grid button.ac,
           html[data-urppp-skin="neu"] #urppp-settings-panel .urppp-set-mode.ac,
           html[data-urppp-skin="neu"] #urppp-settings-panel .urppp-set-follow.ac,
@@ -599,6 +596,22 @@
             background:var(--neu-base)!important;border:0!important;border-radius:0!important;box-shadow:var(--neu-tabbar-shadow)!important;
           }
 
+          /* 新拟物底栏按钮：未选中平贴底板（无凸起外阴影），选中态由内凹滑块承载（无滑块回退时直接内凹） */
+          html[data-urppp-skin="neu"] #urppp-clean-root .uc-tabbar button{
+            background:transparent!important;color:var(--text-secondary)!important;border:0!important;
+            border-radius:var(--radius-sm)!important;box-shadow:none!important;transform:none!important;
+            transition:color 220ms ease-in-out!important;
+          }
+          html[data-urppp-skin="neu"] #urppp-clean-root .uc-tabbar button:hover{
+            background:transparent!important;color:var(--text)!important;box-shadow:none!important;transform:none!important;
+          }
+          html[data-urppp-skin="neu"] #urppp-clean-root .uc-tabbar:not(.urppp-travel-host) button.ac{
+            background:var(--neu-base)!important;color:var(--primary)!important;box-shadow:var(--neu-inset-soft)!important;
+          }
+          html[data-urppp-skin="neu"] #urppp-clean-root .uc-tabbar.urppp-travel-host > button.ac{
+            background:transparent!important;color:var(--primary)!important;box-shadow:none!important;
+          }
+
           html[data-urppp-skin="neu"] #urppp-settings-panel .urppp-set-tab{
             background:transparent!important;color:var(--text-secondary)!important;border:0!important;border-radius:10px!important;box-shadow:none!important;transform:none!important;
           }
@@ -858,7 +871,7 @@
             html.urppp-custom-bg[data-urppp-skin="neu"] #urppp-clean-root .uc-card{box-shadow:var(--neu-surface-bg-shadow)!important;}
           }
 
-          /* 选项卡与底栏滑行指示器：同色柔和内凹圆角槽 */
+          /* 选项卡与底栏滑行指示器：同色柔和内凹圆角槽（选中的那一项凹下去） */
           html[data-urppp-skin="neu"] .urppp-travel-host > .urppp-travel-pill{
             border-radius:10px!important;border:0!important;background:var(--neu-base,var(--surface))!important;
             box-shadow:var(--neu-inset-soft,inset 2px 2px 5px rgba(0,0,0,.14),inset -2px -2px 5px rgba(255,255,255,.72))!important;
@@ -866,7 +879,9 @@
             transform:translate3d(var(--urppp-pill-x,0px),calc(var(--urppp-pill-y,0px) + 2px),0)!important;
           }
           html[data-urppp-skin="neu"] .urppp-travel-host.urppp-travel-tabbar > .urppp-travel-pill{
-            border-radius:14px!important;height:var(--urppp-pill-h,0px)!important;
+            border-radius:var(--radius-sm,12px)!important;background:var(--neu-base,var(--surface))!important;
+            box-shadow:var(--neu-inset,inset 4px 4px 8px rgba(0,0,0,.16),inset -4px -4px 8px rgba(255,255,255,.8))!important;
+            height:var(--urppp-pill-h,0px)!important;
             transform:translate3d(var(--urppp-pill-x,0px),var(--urppp-pill-y,0px),0)!important;
           }
 
