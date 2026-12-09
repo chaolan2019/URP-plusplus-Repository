@@ -461,3 +461,32 @@
           html[data-urppp-skin="brutal"] #urppp-clean-root .uc-score-pane h5,
           html[data-urppp-skin="brutal"] #urppp-clean-root .uc-svc *{color:#000!important;}
 
+          /* 选项卡与底栏滑行指示器：纯直角撞色硬阴影块，成绩卡标题栏内反色纯黑/纯白 */
+          html[data-urppp-skin="brutal"] #urppp-settings-panel .urppp-set-tabs.urppp-travel-host > button.urppp-set-tab:not(.urppp-x),
+          html[data-urppp-skin="brutal"].urppp-theme-dark #urppp-settings-panel .urppp-set-tabs.urppp-travel-host > button.urppp-set-tab:not(.urppp-x),
+          html[data-urppp-skin="brutal"] #urppp-clean-root .uc-hd-tabs.urppp-travel-host > button.uc-sa-tab:not(.urppp-x),
+          html[data-urppp-skin="brutal"].urppp-theme-dark #urppp-clean-root .uc-hd-tabs.urppp-travel-host > button.uc-sa-tab:not(.urppp-x),
+          html[data-urppp-skin="brutal"] #urppp-clean-root .uc-tabbar.urppp-travel-host > button[type]:not(.urppp-x),
+          html[data-urppp-skin="brutal"].urppp-theme-dark #urppp-clean-root .uc-tabbar.urppp-travel-host > button[type]:not(.urppp-x){
+            background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important;
+          }
+          html[data-urppp-skin="brutal"] .urppp-travel-host > .urppp-travel-pill{
+            border-radius:0!important;background:var(--brutal-accent,#ff006e)!important;border:2px solid #000!important;
+            box-shadow:2px 2px 0 #000!important;height:var(--urppp-pill-h,0px)!important;
+            transform:translate3d(var(--urppp-pill-x,0px),var(--urppp-pill-y,0px),0)!important;
+          }
+          html.urppp-theme-dark[data-urppp-skin="brutal"] .urppp-travel-host > .urppp-travel-pill{
+            border-color:#fff!important;box-shadow:2px 2px 0 #fff!important;
+          }
+          html[data-urppp-skin="brutal"] #urppp-clean-root .uc-hd-tabs.urppp-travel-host > .urppp-travel-pill{
+            background:#000!important;border:2px solid #000!important;box-shadow:2px 2px 0 rgba(0,0,0,.45)!important;
+          }
+          html.urppp-theme-dark[data-urppp-skin="brutal"] #urppp-clean-root .uc-hd-tabs.urppp-travel-host > .urppp-travel-pill{
+            background:#fff!important;border-color:#fff!important;box-shadow:2px 2px 0 #000!important;
+          }
+          html[data-urppp-skin="brutal"] #urppp-clean-root .uc-hd-tabs.urppp-travel-host > button.uc-sa-tab.ac{color:#fff!important;}
+          html.urppp-theme-dark[data-urppp-skin="brutal"] #urppp-clean-root .uc-hd-tabs.urppp-travel-host > button.uc-sa-tab.ac{color:#000!important;}
+          html[data-urppp-skin="brutal"] #urppp-settings-panel .urppp-set-tabs.urppp-travel-host > button.urppp-set-tab.ac,
+          html[data-urppp-skin="brutal"] #urppp-clean-root .uc-tabbar.urppp-travel-host > button.ac,
+          html[data-urppp-skin="brutal"] #urppp-clean-root .uc-tabbar.urppp-travel-host > button[type].ac{color:#000!important;}
+

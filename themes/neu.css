@@ -858,6 +858,18 @@
             html.urppp-custom-bg[data-urppp-skin="neu"] #urppp-clean-root .uc-card{box-shadow:var(--neu-surface-bg-shadow)!important;}
           }
 
+          /* 选项卡与底栏滑行指示器：同色柔和内凹圆角槽 */
+          html[data-urppp-skin="neu"] .urppp-travel-host > .urppp-travel-pill{
+            border-radius:10px!important;border:0!important;background:var(--neu-base,var(--surface))!important;
+            box-shadow:var(--neu-inset-soft,inset 2px 2px 5px rgba(0,0,0,.14),inset -2px -2px 5px rgba(255,255,255,.72))!important;
+            height:calc(var(--urppp-pill-h,0px) - 4px)!important;
+            transform:translate3d(var(--urppp-pill-x,0px),calc(var(--urppp-pill-y,0px) + 2px),0)!important;
+          }
+          html[data-urppp-skin="neu"] .urppp-travel-host.urppp-travel-tabbar > .urppp-travel-pill{
+            border-radius:14px!important;height:var(--urppp-pill-h,0px)!important;
+            transform:translate3d(var(--urppp-pill-x,0px),var(--urppp-pill-y,0px),0)!important;
+          }
+
           @media (prefers-reduced-motion:reduce){
             html[data-urppp-skin="neu"] *,
             html[data-urppp-skin="neu"] *::before,

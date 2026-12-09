@@ -1,5 +1,5 @@
 /* =============================================================================
- * URP++ 主题：液态玻璃（liquid-glass） v2.1.5 (光学分层校准：浅色无黑边高可读、暗色提亮内缘、浮层 8px 稳态磨砂 + 堆叠 Toast 适配)
+ * URP++ 主题：液态玻璃（liquid-glass） v2.1.6 (自带悬浮微透镜选项卡滑块、宽胶囊透镜滑块与拖拽开关动效)
  * 作用域：html[data-urppp-skin="liquid-glass"]
  * 原则：零 html 级 :has()、桌面外部兄弟背板隔离浮层滚动树、打开浮层即卸底层模糊、
  *       移动端触控滚动容器零 transform 干扰、轻量档与完整档分层清晰。
@@ -579,6 +579,46 @@ html[data-urppp-skin="liquid-glass"] .page-header{color:var(--text)!important;le
 @media (prefers-reduced-transparency:reduce){
   html[data-urppp-skin="liquid-glass"]{--lg-glass:#FFF;--lg-glass-soft:#F5F5F7;--lg-glass-modal:#FFF;--lg-glass-panel:#FBFBFD;}
   html.urppp-theme-dark[data-urppp-skin="liquid-glass"]{--lg-glass:#242426;--lg-glass-soft:#1C1C1E;--lg-glass-modal:#242426;--lg-glass-panel:#1C1C1E;}
+}
+
+/* ---------- 7b. 滑行选项卡、宽胶囊滑块与拖拽开关（液态玻璃专属光学微交互） ---------- */
+html[data-urppp-skin="liquid-glass"] .urppp-travel-host > .urppp-travel-pill{
+  border-radius:999px!important;
+  background:linear-gradient(180deg,rgba(255,255,255,.68),rgba(255,255,255,.32))!important;
+  border:1px solid rgba(255,255,255,.78)!important;
+  box-shadow:0 2px 10px rgba(15,23,42,.08),inset 0 1px 1px rgba(255,255,255,.94)!important;
+  height:calc(var(--urppp-pill-h,0px) - 6px)!important;
+  transform:translate3d(var(--urppp-pill-x,0px),calc(var(--urppp-pill-y,0px) + 3px),0)!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-travel-host.urppp-travel-tabbar > .urppp-travel-pill{
+  height:var(--urppp-pill-h,0px)!important;
+  transform:translate3d(var(--urppp-pill-x,0px),var(--urppp-pill-y,0px),0)!important;
+}
+html[data-urppp-skin="liquid-glass"] .urppp-travel-host[data-urppp-moving="1"] > .urppp-travel-pill{
+  box-shadow:0 4px 16px rgba(15,23,42,.13),inset 0 1px 1.5px rgba(255,255,255,.98)!important;
+}
+html.urppp-theme-dark[data-urppp-skin="liquid-glass"] .urppp-travel-host > .urppp-travel-pill{
+  background:linear-gradient(180deg,rgba(255,255,255,.20),rgba(255,255,255,.08))!important;
+  border-color:rgba(255,255,255,.26)!important;
+  box-shadow:0 4px 14px rgba(0,0,0,.38),inset 0 1px 1px rgba(255,255,255,.30)!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel .urppp-set-switch[data-urppp-sw-dragging="1"]::after{
+  transform:translate3d(calc(var(--urppp-sw-drag,0) * 18px),-50%,0) scale(1.26,1.24)!important;
+  background:linear-gradient(180deg,rgba(255,255,255,.46),rgba(255,255,255,.16))!important;
+  -webkit-backdrop-filter:blur(2px) saturate(1.6)!important;
+  backdrop-filter:blur(2px) saturate(1.6)!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"]::-webkit-slider-thumb{
+  width:24px!important;height:16px!important;margin-top:-5px!important;border-radius:999px!important;
+  border:1px solid rgba(255,255,255,.88)!important;
+  background:linear-gradient(180deg,rgba(255,255,255,.98),rgba(240,244,250,.90))!important;
+  box-shadow:0 2px 6px rgba(0,0,0,.22),inset 0 1px 1.5px rgba(255,255,255,.96)!important;
+}
+html[data-urppp-skin="liquid-glass"] #urppp-settings-panel input[type="range"][data-urppp-slider-active="1"]::-webkit-slider-thumb{
+  background:linear-gradient(180deg,rgba(255,255,255,.48),rgba(255,255,255,.18))!important;
+  border-color:rgba(255,255,255,.85)!important;
+  box-shadow:0 4px 14px rgba(0,0,0,.24),inset 0 1.5px 2px rgba(255,255,255,.95),inset 0 -1px 1.5px rgba(255,255,255,.45)!important;
+  transform:scale(calc(var(--urppp-thumb-sx,1) * 1.28),calc(var(--urppp-thumb-sy,1) * 1.24))!important;
 }
 
 /* ---------- 8. 主题商店卡片预览（零嵌套 backdrop-filter） ---------- */

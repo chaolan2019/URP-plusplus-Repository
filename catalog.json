@@ -8,7 +8,7 @@
       "type": "theme",
       "name": "极简扁平",
       "description": "无阴影、硬边与纯色层次，冷硬清晰。",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "1.9.4",
@@ -26,14 +26,14 @@
       "dark": true,
       "dynamic": true,
       "palettes": false,
-      "signature": "utzqmvAhdFcH1CcnB8qJO2PVUJ3/fhTDciUg+b3OEKu3OoKfdsMp01GKqljEtJrAWJ9BIOhcsJ+dbvsY7qawAQ=="
+      "signature": "qPm5snmEFfQPyRthT/IkhDaEJJ4dARFNM8ak/3S4W/oRzmWqRxSpdI8cDz3d+txJVGM61szBYv0Av/XODFESDQ=="
     },
     {
       "id": "organic",
       "type": "theme",
       "name": "自然有机",
       "description": "奶油底与大地色，温暖圆角。不支持动态配色。",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "1.9.4",
@@ -51,14 +51,14 @@
       "dark": true,
       "dynamic": false,
       "palettes": false,
-      "signature": "e5MeNUFXebkMb4CjTaa+iBoPq9LWMl3VGFHQlays0lhxYbKyY0mX13rbiTka0NK94YwW2UIO35Z4KoYRZraQAg=="
+      "signature": "fXBlmr31gSF9tqJo+DlpVO+UMJd7XYlHzN9a1g28wz+HvMb7SjnpE9AXcpU47sUd3usOy8LxhnEYAT0Ux2BhDw=="
     },
     {
       "id": "brutal",
       "type": "theme",
       "name": "新野兽派",
       "description": "高对比画布、粗边框与硬阴影。支持暗色，不支持动态配色。",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "1.9.4",
@@ -76,14 +76,14 @@
       "dark": true,
       "dynamic": false,
       "palettes": true,
-      "signature": "XCdTdovxr2OV+1lIGrPrBUMDhrR0+46ucsHIQqER7bU8Ziq7PUMyKrXHFlAsrW3Dzc2ZXBZHKmgeFVesmdGZCA=="
+      "signature": "OSyLrE5ZnmVJP+ijRrn8EdK06faBI9RjlZJ7txxPW2+458kff+Jq9SF9NxbSiVdcQuuIGOKyQOxJTCOp4aoXBQ=="
     },
     {
       "id": "neu",
       "type": "theme",
       "name": "新拟物",
       "description": "同色双阴影凸起/内凹，立体柔和。支持暗色，不支持动态配色。",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "1.9.4",
@@ -101,7 +101,7 @@
       "dark": true,
       "dynamic": false,
       "palettes": false,
-      "signature": "/T6GqJnG02yfrVd46qg9Oxn2MQ8JajG5Hh+YcUeOwBxWm0UPVxYutZtG4+H82f5rfU4a1ILjkm3A+f4nu/Z4Cg=="
+      "signature": "PCBKMnZWIbxFzERXO0ktxU4NZoY/+/+EetfJgb1e8nPOWma2FGEeMBSsDR8Ep6mJDYUNcPKAo6x16PYPWfJgBQ=="
     },
     {
       "id": "assist",
@@ -123,8 +123,8 @@
       "id": "liquid-glass",
       "type": "theme",
       "name": "液态玻璃",
-      "description": "Apple Liquid Glass 蓝白与深灰材质层，浅暗光学分层校准（无黑边卡片、8px 稳态浮层与堆叠提示适配），配合光学引擎呈现真实斜面折射与色散。",
-      "version": "2.1.5",
+      "description": "Apple Liquid Glass 蓝白与深灰材质层，浅暗光学分层校准，自带悬浮微透镜选项卡滑块与宽胶囊滑块动效，配合光学引擎呈现真实斜面折射与色散。",
+      "version": "2.1.6",
       "author": "Chao_Lan",
       "repo": "https://github.com/chaolan2019/URP-plusplus-Repository",
       "minAPP": "2.1.0",
@@ -145,7 +145,7 @@
       "dynamic": true,
       "palettes": false,
       "cardCss": "#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]{position:relative!important;overflow:hidden!important;background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(236,244,255,.68) 55%,rgba(255,255,255,.78))!important;color:#1D1D1F!important;border:1px solid rgba(255,255,255,.76)!important;border-radius:18px!important;outline:none!important;box-shadow:0 4px 16px rgba(0,0,0,.06),inset 0 1px 0 rgba(255,255,255,.88)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;padding-bottom:54px!important;transition:background .18s ease,border-color .18s ease,box-shadow .18s ease!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]:hover{background:rgba(255,255,255,.64)!important;transform:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"].is-active{outline:none!important;border-color:rgba(0,113,227,.45)!important;box-shadow:0 4px 18px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.92)!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-name,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-desc,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] .urppp-skin-meta{color:inherit!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply{background:rgba(0,113,227,.88)!important;color:#FFFFFF!important;border:1px solid rgba(255,255,255,.28)!important;border-radius:999px!important;box-shadow:none!important;transition:background .16s ease,border-color .16s ease!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply:not(:disabled):hover{background:rgba(0,113,227,1)!important;transform:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.is-current{background:rgba(29,29,31,.08)!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.14)!important;box-shadow:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del{background:transparent!important;color:#1D1D1F!important;border:1px solid rgba(29,29,31,.18)!important;border-radius:999px!important;box-shadow:none!important}#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo:hover,#urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del:hover{background:rgba(29,29,31,.06)!important;border-color:rgba(29,29,31,.32)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]{background:rgba(255,255,255,.07)!important;color:#F5F5F7!important;border-color:rgba(255,255,255,.14)!important;box-shadow:0 6px 20px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.16)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"]:hover{background:rgba(255,255,255,.10)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"].is-active{outline:none!important;border-color:rgba(255,255,255,.32)!important;box-shadow:0 6px 22px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.22)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply{background:rgba(10,132,255,.88)!important;color:#FFFFFF!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply:not(:disabled):hover{background:rgba(10,132,255,1)!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.is-current{background:rgba(255,255,255,.11)!important;color:#F5F5F7!important;border:1px solid rgba(255,255,255,.16)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo,html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del{background:transparent!important;color:#F5F5F7!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:none!important}html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-repo:hover,html.urppp-theme-dark #urppp-settings-panel .urppp-skin-card[data-skin=\"liquid-glass\"] > .urppp-skin-apply.urppp-store-del:hover{background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.32)!important}",
-      "signature": "ARlFQAP/cupNWytYyC89M8jemW+GT3W3e+aOmviUwHpoTafzkpo9IYmFxZQqTDfcJVU4cI6AL8eNg+BwdoRwAQ=="
+      "signature": "Xt9qbZEMufosnfLdAQDSX44Xxj+tT9ARebKbvTlPeUdYqWFBdf1p7/Vv5dMzJI/OBNshVDmsXJTx4cFG8a1FBw=="
     },
     {
       "id": "liquid-glass-refract",
